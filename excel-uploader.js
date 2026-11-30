@@ -19,9 +19,17 @@
  */
 if (typeof ExcelUploaderPro === 'undefined') {
 
-const _EPM_VERSION = '3.12.2';
+const _EPM_VERSION = '3.12.3';
 
 const _EPM_CHANGELOG = [
+  { v: '3.12.3', date: '2026-11-30', title: 'Fix: 5 product bugs — compiled rules sentinel, picker sort, shadow blur, history trim, picker error close',
+    items: [
+      'Fix Bug 1: _evalAssistedCode null sentinel — replaced !this._compiledRules[key] with !(key in this._compiledRules) and === null check so a rule compiled to null (error result) is never recompiled on every call.',
+      'Fix Bug 2: Model picker active-model sort — comparison now uses a.id === curId instead of (a.name || a.id) === curId; the name is a human-readable label that never matched the technical ID stored in _sacModelId.',
+      'Fix Bug 3: Shadow DOM blur — model picker close now calls this._shadow.activeElement.blur() first; falls back to document.activeElement only if shadow has nothing focused, avoiding blur on the shadow host.',
+      'Fix Bug 4: _saveHistory() memory leak — this._history is now trimmed in memory (this._history = this._history.slice(0,30)) before serialising, so the in-memory array cannot grow unboundedly between saves.',
+      'Fix Bug 5: Model picker stays open on fetch error — catch block of _fetchSacModels now sets this._showModelPicker = false so the picker closes instead of remaining open with an empty list.',
+    ] },
   { v: '3.12.2', date: '2026-11-26', title: '🔄 Refresh button in top bar · Roadmap updated',
     items: [
       'Added 🔄 Refresh button to the quick-action bar — always enabled, fires dataReady event to refresh the SAC table without uploading new data.',
@@ -533,7 +541,8 @@ class ExcelUploaderPro extends HTMLElement {
 
   _saveHistory() {
     const FULL_LIMIT = 5;
-    const trimmed = this._history.slice(0, 30).map((rec, idx) => {
+    this._history = this._history.slice(0, 30);
+    const trimmed = this._history.map((rec, idx) => {
       if (idx < FULL_LIMIT) return rec;
       const slim = Object.assign({}, rec);
       delete slim.snapshotRows;
@@ -608,7 +617,7 @@ class ExcelUploaderPro extends HTMLElement {
     const value = String(row[colName] ?? '').trim();
     const num = Number(value);
     const key = cacheKey || ('__expr__' + expr);
-    if (!this._compiledRules[key]) {
+    if (!(key in this._compiledRules)) {
       try {
         this._compiledRules[key] = new Function('value', 'num', 'row', '"use strict"; return (' + expr + ');');
       } catch (e) {
@@ -616,7 +625,7 @@ class ExcelUploaderPro extends HTMLElement {
         console.warn('[Rule] compile error:', e.message, '— expr:', expr.slice(0, 80));
       }
     }
-    if (!this._compiledRules[key]) return null;
+    if (this._compiledRules[key] === null) return null;
     return this._compiledRules[key](value, num, row);
   }
 
@@ -1099,8 +1108,8 @@ class ExcelUploaderPro extends HTMLElement {
       // Sort: current model first, then Planning, then rest — alphabetical within each group
       const curId = this._sacModelId || '';
       this._sacModels.sort((a, b) => {
-        const aActive = (a.name || a.id) === curId ? 0 : 1;
-        const bActive = (b.name || b.id) === curId ? 0 : 1;
+        const aActive = a.id === curId ? 0 : 1;
+        const bActive = b.id === curId ? 0 : 1;
         if (aActive !== bActive) return aActive - bActive;
         const aP = a.importType === 'privateFactData' ? 0 : 1;
         const bP = b.importType === 'privateFactData' ? 0 : 1;
@@ -1110,6 +1119,7 @@ class ExcelUploaderPro extends HTMLElement {
 
     } catch (err) {
       this._sacModels = [];
+      this._showModelPicker = false;
       this._notify('Error listing SAC models: ' + err.message, 'error');
     }
     this._sacModelsLoading = false;
@@ -2609,7 +2619,9 @@ class ExcelUploaderPro extends HTMLElement {
 
     if (finishBtn) {
       finishBtn.addEventListener('click', async () => {
-        if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+        const shadowActive = this._shadow && this._shadow.activeElement;
+        if (shadowActive) shadowActive.blur();
+        else if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
         const stats = this._getAlertStats();
         if (!this._targetVersion || !this._targetDate) {
           this._notify('⚠️ Set the Version and Period (🎯 SAC Load Target) before synchronizing.', 'error');
