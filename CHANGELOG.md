@@ -5,7 +5,359 @@ Format: **[version] — date — summary**
 
 ---
 
+## [3.12.3] — 2026-11-30
+
+### Fix: 5 product bugs · Header + topSyncBtn polish
+
+- **Fix Bug 1 — `_evalAssistedCode` null sentinel** — `!this._compiledRules[key]` could not distinguish "key missing" from "key compiled to null (error)". Replaced with `!(key in this._compiledRules)` guard and explicit `=== null` check so a rule that produced a compile-time error is never recompiled on every validation pass.
+- **Fix Bug 2 — model picker active-model sort** — comparison was `(a.name || a.id) === curId`; since `a.name` is a human-readable label it never matched the technical ID. Fixed to `a.id === curId`.
+- **Fix Bug 3 — Shadow DOM blur** — `document.activeElement.blur()` was a no-op inside Shadow DOM (returns the shadow host, not the focused inner element). Now uses `this._shadow.activeElement.blur()` first, with `document.activeElement` as fallback.
+- **Fix Bug 4 — `_saveHistory()` memory leak** — `this._history` was trimmed only when serialising, so the in-memory array could grow without bound. Now trimmed in-place with `this._history = this._history.slice(0, 30)` before the serialise loop.
+- **Fix Bug 5 — model picker stays open on fetch error** — the `catch` block of `_fetchSacModels` now sets `this._showModelPicker = false`, so the picker closes on network error instead of remaining open with an empty list.
+- **Polish** — file header comment aligned to `Version: 3.12.3`; `_isLoading` guard moved to the top of the topSyncBtn handler (before any re-render) so a double-click during an active upload is rejected immediately.
+
+---
+
+## [3.12.2] — 2026-11-26
+
+### 🔄 Refresh button in quick-action bar · Roadmap updated
+
+- **Refresh button** — `🔄 Refresh` added to the quick-action bar, always enabled regardless of row count. Fires the `dataReady` SAC event to trigger `Table_1.getDataSource().refreshData()` without uploading new data. Connect `ExcelUploaderPro_1 → onDataReady` to `Table_1.getDataSource().refreshData()` in the story to wire it up.
+- **Roadmap** — Q4 2026 marked complete (localStorage trimming, top bar, shadow DOM keyboard fix added). Q1 2027 refreshed (Append safe mode, config persistence). Q2 2027 adds dry-run simulation mode.
+
+---
+
+## [3.12.1] — 2026-11-26
+
+### Fix: model picker keyboard navigation + topSyncBtn double-trigger guard
+
+- **Fix: Shadow DOM keyboard navigation** — `document.activeElement` returns the shadow host for all elements inside a Shadow DOM, so ↑↓/Enter were navigating blind. Changed to `shadow.activeElement` so Arrow and Enter correctly detect the focused `.sac-model-pick-row`.
+- **Fix: topSyncBtn double-trigger** — the deferred `finishBtn.click()` inside the 60 ms `setTimeout` now checks `this._isLoading` before firing to prevent a second upload if the first is still running when the timeout expires.
+
+---
+
+## [3.12.0] — 2026-11-26
+
+### Quick action bar: 🚀 Sync, 📢 Publish and status strip at the top
+
+- **Quick-action bar** — a persistent strip between the header and nav tabs, visible on all tabs and at all wizard steps.
+- **🚀 Sync to SAC** — runs all pre-flight checks (version, period, blocking alerts, row count) and triggers the DIS upload in one click from anywhere in the widget. Disabled when no rows are loaded; reduced opacity when blocking alerts exist.
+- **📢 Publish** — fires the `publishRequested` SAC event immediately from any tab, without navigating to the Audit Monitor. Event detail: `{ modelId, version, date }`.
+- **Status strip** — shows row count, global semaphore dot (green/amber/red/purple, updates live), and active Version + Period target.
+
+---
+
+## [3.11.11] — 2026-11-26
+
+### Dead code removed · localStorage audit trimming · `new Function` safety
+
+- Removed dead methods: `_fetchDeltaPreview`, `_fetchExistingDataOData` (replaced by `existingDataInfo` bridge), `_renderPublishModal` / `_showPublishModal` (never triggered).
+- Removed dead state: `_dspArtifactSync`, `_deltaPreview`, `loadDeltaPreviewBtn` binding.
+- Fixed file header comment (was stuck at `Version: 2.6.0`).
+- `_saveHistory()` — full snapshot (`snapshotRows` + `payloadJson`) kept only for the 5 most recent loads; older records stored as metadata-only. Prevents `QuotaExceededError` near the 5 MB `localStorage` limit.
+- `_evalAssistedCode()` — `new Function()` compilation wrapped in `try/catch`. A syntax error in an auto-fix expression logs a warning and returns `null` instead of throwing into the render cycle.
+
+---
+
+## [3.11.10] — 2026-11-26
+
+### Model browser: fix Shadow DOM close bug + keyboard navigation + UX
+
+- **Root cause fix** — `document`-level click handler received `e.target = shadow host` for all inner clicks, closing the picker immediately after opening. Fixed by calling `e.stopPropagation()` on the picker container.
+- **Keyboard navigation** — ↑↓ move between model rows, Enter selects, Escape closes.
+- **Auto-focus** — search input focused when picker opens and after model list loads.
+- **Refresh button** — `↺` reloads the model list without closing the picker.
+- Planning model detection improved; models sorted active-first, then Planning, then Actual/Other. Picker wider (480 px) with keyboard-hint footer.
+
+---
+
+## [3.11.9] — 2026-11-26
+
+### `targetVersion` + `targetDate` exposed as readable SAC properties
+
+- `get targetVersion` and `get targetDate` read-only properties added — the SAC story `onPublishRequested` handler can read `ExcelUploaderPro_1.targetVersion` and `ExcelUploaderPro_1.targetDate` directly.
+- Both properties declared in `webcomponent.json` manifest so SAC Application Builder exposes them in the script editor autocomplete.
+
+---
+
+## [3.11.8] — 2026-11-26
+
+### Fix: 🔍 SAC model browser button opens picker correctly
+
+- **Root cause** — Shadow DOM retargets click events; `document` click handler (picker close) saw `e.target = widget host`, not the inner button — picker opened and closed in the same tick.
+- **Fix** — `e.stopPropagation()` added to `browseModelsBtn` click listener so the document handler is not triggered for clicks inside the shadow.
+
+---
+
+## [3.11.7] — 2026-11-26
+
+### Confirm dialog redesigned to SAP Fiori light theme
+
+- Background changed from dark navy to SAP Fiori white (`#FFFFFF` / `#FAFAFA`).
+- Header uses SAP 72 font and the geometric logo mark.
+- Info box uses SAP light blue (`#EEF5FE`). Upload button uses SAP primary blue (`#0070F2`).
+- Accumulation increment values highlighted in `#0070F2`.
+
+---
+
+## [3.11.1] — 2026-11-25
+
+### Fix: Update vs Append accumulation · Version/Date filter · Roadmap tab
+
+- **Fix** — Update mode now replaces matching row values with the uploaded value. Accumulation (`_accumulateWithExisting`) runs for Append only.
+- **Fix** — `_accumulateWithExisting` filters `existingRows` by `_targetVersion` and `_targetDate` before matching, preventing cross-period accumulation when `Table_1` shows multiple months or versions.
+- **Fix** — user auto-detection in `_fetchModelInfo` always retries after DIS auth regardless of the current `_currentUser` value.
+- **Roadmap tab** added to What's New panel (Q4 2026 / Q1–Q2 2027 items).
+- **Append enabled for `privateFactData`** with client-side accumulation; description updated.
+
+---
+
 ## [3.11.0] — 2026-11-25
+
+### 3 bug fixes + client-side accumulation for Update mode
+
+- **Fix: auto-reload too fast** — was 1.8 + 2.2 s. Now 3 + 4 s = 7 s total. Any click or keydown inside the widget cancels the reload with a "Recarga cancelada" toast.
+- **Fix: CSV/TXT audit export** — `Audit Activity Log` section had 10 header columns but 11 data columns (`IMPORT_METHOD` was missing). Now aligned with the XLSX export.
+- **Fix: Append description** — incorrectly said "Accumulates measure values" for `privateFactData`. Corrected: SAC DIS replaces matching rows.
+- **Feature: client-side accumulation** — when Update mode is used and the SAC story passes `existingDataInfo` with a `rows` array, the widget sums the uploaded increments with the existing SAC values before sending to DIS. The confirm dialog shows a per-row preview: `existing + increment → final`. DIS receives the accumulated totals.
+
+#### SAC story script (required to enable accumulation)
+
+```javascript
+// Table_1 → onResultChanged
+var data = Table_1.getDataBinding().getData();
+var rows = [];
+var i;
+for (i = 0; i < data.rows.length; i++) {
+  var r = data.rows[i];
+  rows.push({
+    CAPEX_ITEM:  r["CAPEX_ITEM"],
+    AMOUNT:      parseFloat(r["AMOUNT"] || r["H1"] || 0),
+    COMPANY:     r["COMPANY"],
+    COSTCENTER:  r["COSTCENTER"],
+    ASSET_CLASS: r["ASSET_CLASS"],
+    CAPITALIZED: r["CAPITALIZED"]
+  });
+}
+ExcelUploaderPro_1.existingDataInfo = JSON.stringify({
+  rowCount: rows.length,
+  hasData:  rows.length > 0,
+  rows:     rows
+});
+```
+
+---
+
+## [3.10.0] — 2026-11-25
+
+### Auto-reload SAC page after LOAD COMPLETE
+
+- After a successful DIS upload (🟢 LOAD COMPLETE), the widget automatically reloads the SAC story page so updated data is visible immediately.
+- Sequence: success toast visible ~1.8 s → "🔄 Recargando página SAC…" notice → `window.location.reload()` after 2.2 s.
+- Reload only triggers when a SAC model is connected and DIS status is OK. Partial loads do not auto-reload.
+- Timer stored in `_reloadTimer` and cancelled in `disconnectedCallback`.
+
+---
+
+## [3.9.9] — 2026-11-25
+
+### 3 fixes: confirm dialog DIS note, listener cleanup, XLSX export method column
+
+- **Confirm dialog** — Update/Append confirmation now clearly warns that SAC DIS **replaces** matching rows and does **not** accumulate values. For Update: *"Upload the FINAL value you want (e.g. 160,000), not the increment (e.g. 60,000)."*
+- **Memory leak** — `document` click listener (closes model picker) now stored as `_docClickHandler` and removed in `disconnectedCallback`.
+- **XLSX/CSV/TXT export** — `IMPORT_METHOD` column added to both the main data sheet and the `Audit_Activity_Log` sheet.
+
+---
+
+## [3.9.8] — 2026-11-25
+
+### Audit Monitor: strategy+method column, SAP user detection, SAC Help link
+
+- **Strategy column** — now shows import method alongside load strategy: `FULL 🗑️ Replace`, `FULL ✏️ Update`, `FULL ➕ Append`.
+- **SAP user auto-detection** — added SAC-specific global paths (`sap.sac.app.accessControl.currentUser`, `sap.sac.app.context.user`) and additional REST endpoints. Discovery retried after DIS auth succeeds.
+- **SAP Analytics Cloud badge** — now a clickable link to `help.sap.com/docs/SAP_ANALYTICS_CLOUD`.
+
+---
+
+## [3.9.7] — 2026-11-25
+
+### 4 bug fixes + import method warnings per data type
+
+- **Fix Bug 1 (duplicate click listener)** — `document.addEventListener('click', …)` accumulated on every `_render()`. Fixed with a `_docClickBound` one-time guard. Also fixed state desync: clicking outside the picker now sets `_showModelPicker = false`.
+- **Fix Bug 2 (dead Delta Preview block)** — permanently-false condition (`_loadStrategy === 'DELTA'`) and unreachable DELTA branch in `_callDISApi` removed.
+- **Fix Bug 3 (orphaned merge code)** — `_mergePlanningData()` and `_mergeWarningMsg` handler removed.
+- **Fix Bug 4 (phantom audit record on cancel)** — audit record and `propertiesChanged` event were added before `_callDISApi` was called. `_callDISApi` now returns `{ cancelled: true }` on cancel and the phantom record is removed immediately.
+- **Feature** — Append button disabled (grey, `cursor:not-allowed`, tooltip) when `_sacImportType === 'privateFactData'`. Amber warning banner added.
+
+---
+
+## [3.9.6] — 2026-11-24
+
+### SAC story bridge: data check via Table_1
+
+- **New property `existingDataInfo`** — SAC Application script can inject row count from `Table_1` into the uploader before Upload/Append. Widget reads it in priority over the OData endpoint.
+- **Confirmation dialog** — shows existing row count from `existingDataInfo` or "No existing data found".
+- **OData fallback** kept for stories without the script.
+
+---
+
+## [3.9.5] — 2026-11-24
+
+### Update/Append: data existence check with confirmation dialog
+
+- Checks whether data exists for the target Version+Date before uploading.
+- Confirmation dialog shows row count if data found; upload proceeds silently if not.
+- OData endpoint tried without `$filter` first (SAC returns 400 when `$filter` is present on some tenants).
+- Client-side merge logic removed (DIS v1 always replaces; merge was unreliable on tenants where OData returned 400).
+
+---
+
+## [3.9.4] — 2026-11-24
+
+### 9 bug fixes: merge safety, double upload, regex, ID column, Audit colspan, blur-before-sync
+
+- **Fix 1** — Step 4 CSV re-upload only fires when job status is explicitly `READY_FOR_DATA`.
+- **Fix 2A** — Append mode uses case-insensitive column lookup in `_mergePlanningData`.
+- **Fix 2B** — Early-return guard if `_sacModelDimensions` is empty at merge time.
+- **Fix 3** — `_mergeWarningMsg` shown as warning toast 3.5 s after success toast.
+- **Fix 4** — `_fetchModelDimensions()` now called automatically in both branches of `_fetchModelInfo()`.
+- **Fix 5** — ID column ✕ button guard removed; `_columnMapping` and `_disExcludedCols` cleaned up on removal.
+- **Fix 6** — Audit Monitor empty-state row `colspan` corrected from 9 to 11.
+- **Fix 7A** — `document.activeElement.blur()` called at start of Synchronize handler to commit in-progress cell edit.
+- **Fix 7B** — `document.click` listener closes model picker on outside click.
+- **Fix 8** — `catch` block for invalid `new RegExp(rule.param)` now reports `'Invalid regex: ' + e.message` instead of silently passing.
+
+---
+
+## [3.9.3] — 2026-11-24
+
+### Fix: Update/Append client-side merge (DIS v1 always Replaces)
+
+- DIS v1 ignores `writeBackMode`/`importMode`/`writeBack` params for `privateFactData`; always replaces.
+- Fix: for Update/Append, widget fetches existing data via OData, merges in memory, uploads merged dataset as Replace.
+- Fallback: if OData is unavailable (404), upload proceeds as Replace with a console warning.
+
+---
+
+## [3.9.2] — 2026-11-24
+
+### Fix: import method (Update/Append) always replaced — DIS write mode enforced
+
+- For Update/Append, POST a JSON settings body to create an empty job. Write mode specified in `writeBackMode`/`importMode`/`writeBack` fields.
+- Write mode headers added to CSV upload and `/run` calls.
+
+---
+
+## [3.9.1] — 2026-11-24
+
+### All UI messages in English + Full load badge shows method
+
+- All remaining Spanish strings translated to English.
+- Full load badge shows active import method: `📦 Full · 🗑️ Replace`, `📦 Full · ✏️ Update`, or `📦 Full · ➕ Append`.
+
+---
+
+## [3.9.0] — 2026-11-24
+
+### Auto-load model dimensions via FPA REST · Real SAP user in Audit Monitor
+
+- `_fetchModelDimensions()` POSTs to `/sap/fpa/services/rest/fpa/model` as first priority. DIS endpoints kept as fallback.
+- `_discoverTenantUUID()` — tries SAC global variables then `GET /sap/fpa/services/rest/session`. Tenant UUID cached in `_cachedTenantUUID`.
+- **Real SAP user** — `_discoverTenantUUID()` parses `loginName`/`userName` from the session response. If `currentUser` is the default placeholder, it is replaced automatically.
+
+---
+
+## [3.8.0] — 2026-11-24
+
+### What's New panel + single version constant
+
+- **★ What's New button** in the header opens a version history panel inline. Latest version highlighted in green.
+- **Single version constant** `_EPM_VERSION` — subtitle, header, and changelog panel all reference it.
+- Help and What's New panels mutually exclusive.
+
+---
+
+## [2.7.2] — 2026-11-23
+
+- **ID column ✕ button** — guard preventing removal fixed.
+- **Dimension probe logging** — per-endpoint `[DIS] dim probe` console logs for tenant diagnostics.
+
+---
+
+## [2.7.1] — 2026-11-23
+
+### Fix: Model Structure Validation — dimensions not loading
+
+- `_fetchModelDimensions()` now tries six endpoint variants (CSRF, `/dimensions`, metadata — with GUID and technical name).
+- `_parseDimensions()` handles `columnID` / `columnType` / `columnDescription` SAC DIS field names.
+
+---
+
+## [2.7.0] — 2026-11-23
+
+### Model Structure Validation
+
+- Inline panel fetches planning model dimensions from SAC DIS and validates them against Required Columns.
+- Status per dimension: ✅ auto (VERSION/DATE), ✅ mapped, ❌ missing.
+- **⚡ Add missing to Required Columns** — one click appends all unmapped dimensions.
+- Synchronize blocked if any ❌ missing dimensions exist.
+
+---
+
+## [2.6.1] — 2026-11-23
+
+- **Fix DIS run step (405)** — job auto-executes on creation on this tenant; 405 detected and skipped silently.
+- **MODEL NAME field** — always visible with `Model name: —` placeholder; auto-populated on DIS connect.
+
+---
+
+## [2.6.0] — 2026-11-23
+
+- **Critical DIS fix** — single-step CSV upload: `POST /models/{GUID}/{importType}` with `Content-Type: text/csv`.
+- **MODEL ID + MODEL NAME** — two side-by-side fields; MODEL NAME readonly.
+- **Model Picker redesigned** — technical name as primary label, real-time search, planning-first grouping.
+
+---
+
+## [2.5.0] — 2026-11-22
+
+- **Critical DIS fix** — automatic GUID resolution via `_resolveDISModelId()`.
+- Model browser, CSRF, double-load guard, CSS, and `importType` auto-detection fixes.
+
+---
+
+## [2.2.1]
+
+- Bug fix: `_evalAssistedCode` cache key; `_applyAllAutoFixes` catch; `_storageSet` quota guard.
+
+---
+
+## [2.2.0]
+
+- Removed DSP Artifact toggle. Redesigned Full/Delta bar. Improved scrollbars. `requestAnimationFrame` debounce.
+
+---
+
+## [2.1.0]
+
+- Compiled rule cache (`_compiledRules`). `crypto.randomUUID()`. Early exit in `_validateRows()`.
+
+---
+
+## [2.0.0]
+
+Initial production release. Multi-file/multi-sheet consolidation, Full/Delta load strategy, Validation engine (6 rule types, 4 severity levels), Assisted Code Auto-Fix, Audit Monitor, Help Guide overlay.
+
+---
+
+## Versioning convention
+
+| Change type | Increment |
+|-------------|-----------|
+| Bug fix with no visible UX impact | Patch `x.x.P` |
+| New feature or visible improvement | Minor `x.M.0` |
+| Architecture change or breaking change | Major `M.0.0` |
+
 
 ### 3 bug fixes + client-side accumulation para Update mode
 
