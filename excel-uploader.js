@@ -3,23 +3,10 @@
  * Version: 3.12.3
  * Requires: SheetJS (loaded via CDN automatically if not present)
  * Tag:      <custom-excel-uploader-pro>
- *
- * Improvements in 2.2.0 (vs 2.1.0):
- *   • Removed DSP Artifact toggle from UI (sync always active)
- *   • Cleaner Full/Delta strategy bar with active badge
- *   • Visible scrollbars on all table wrappers and pre blocks
- *
- * Improvements in 2.1.0 (vs Gemini-generated v2):
- *   • Compiled-rule function cache — ASSISTED_CODE rules compiled once, reused on every validate pass
- *   • requestAnimationFrame debounce on search inputs — no full re-render on every keystroke
- *   • crypto.randomUUID() for collision-free rule IDs (fallback to Math.random)
- *   • Early exit in _validateRows() when grid is empty
- *   • User feedback (toast) when export functions have nothing to export
- *   • Cache invalidated automatically when rules are saved
  */
 if (typeof ExcelUploaderPro === 'undefined') {
 
-const _EPM_VERSION = '3.12.3';
+const _EPM_VERSION = '3.12.4';
 
 const _EPM_CHANGELOG = [
   { v: '3.12.3', date: '2026-11-30', title: 'Fix: 5 product bugs — compiled rules sentinel, picker sort, shadow blur, history trim, picker error close',
@@ -1754,24 +1741,6 @@ class ExcelUploaderPro extends HTMLElement {
     if (tabChangelogBtn) tabChangelogBtn.addEventListener('click', () => { this._changelogTab = 'changelog'; this._render(); });
     if (tabRoadmapBtn)   tabRoadmapBtn.addEventListener('click',   () => { this._changelogTab = 'roadmap';   this._render(); });
 
-    shadow.querySelectorAll('.strategy-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        const strat = e.currentTarget.dataset.strategy;
-        if (strat && this._loadStrategy !== strat) {
-          const prev = this._loadStrategy;
-          this._loadStrategy = strat;
-          if (strat === 'DELTA' && this._importMethod === 'replace') {
-            this._importMethod = 'update';
-            this._storageSet('sac_import_method', 'update');
-          } else if (strat === 'FULL' && !this._importMethod) {
-            this._importMethod = 'replace';
-            this._storageSet('sac_import_method', 'replace');
-          }
-          this._logAction('STRATEGY_CHANGE', 'Load Strategy', 'Planning mode switched from ' + prev + ' to ' + strat, prev, strat);
-          this._render();
-        }
-      });
-    });
 
     // ── SAC Artifact sync is always active
 
@@ -4112,15 +4081,7 @@ class ExcelUploaderPro extends HTMLElement {
         .step-label-title { font-weight:700; font-size:12px; color:#1D2D3E; }
         .step-label-sub { font-size:11px; color:#556B82; }
         .strategy-bar-card { background:#FFFFFF; border:1px solid #D9E0E6; border-radius:10px; padding:12px 18px; margin-bottom:14px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
-        .strategy-toggle-group { display:inline-flex; background:#EBF0F5; padding:4px; border-radius:10px; gap:6px; }
-        .strategy-btn { border:1px solid transparent; background:transparent; border-radius:8px; padding:8px 16px; text-align:left; cursor:pointer; transition:all 0.18s ease; display:flex; align-items:center; gap:10px; }
-        .strategy-btn:hover { background:rgba(255,255,255,0.6); }
-        .strategy-btn.active { background:#0070F2; color:#FFFFFF; box-shadow:0 2px 8px rgba(0,112,242,0.28); }
-        .strategy-btn-title { font-size:12px; font-weight:800; display:block; color:#1D2D3E; }
-        .strategy-btn.active .strategy-btn-title { color:#FFFFFF; }
-        .strategy-btn-sub { font-size:10px; color:#556B82; display:block; }
-        .strategy-btn.active .strategy-btn-sub { color:#D9EFFF; }
-        .btn { padding:8px 16px; font-size:12px; font-weight:600; border-radius:6px; cursor:pointer; border:1px solid #0070F2; background:#0070F2; color:#FFFFFF; transition:all 0.15s ease; display:inline-flex; align-items:center; gap:6px; }
+        .btn {padding:8px 16px; font-size:12px; font-weight:600; border-radius:6px; cursor:pointer; border:1px solid #0070F2; background:#0070F2; color:#FFFFFF; transition:all 0.15s ease; display:inline-flex; align-items:center; gap:6px; }
         .btn:hover { background:#005CB9; }
         .btn-ghost { background:#FFFFFF; color:#0064D9; border-color:#BCC8D4; }
         .btn-ghost:hover { background:#F0F6FF; border-color:#0070F2; }

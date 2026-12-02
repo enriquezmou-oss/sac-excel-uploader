@@ -5,6 +5,17 @@ Format: **[version] — date — summary**
 
 ---
 
+## [3.12.4] — 2026-12-02
+
+### Dead code removal · Full audit pass
+
+- **Removed stale header comment** — the file-top JSDoc block contained "Improvements in v2.1.0" and "Improvements in v2.2.0" notes that belonged to ancient versions and were fully superseded by the CHANGELOG.
+- **Removed dead CSS** — 8 CSS rules (`.strategy-toggle-group`, `.strategy-btn`, `.strategy-btn:hover`, `.strategy-btn.active`, `.strategy-btn-title`, `.strategy-btn.active .strategy-btn-title`, `.strategy-btn-sub`, `.strategy-btn.active .strategy-btn-sub`) were defined but never referenced in any rendered HTML. The Full/Delta toggle UI was removed in v3.9.5.
+- **Removed dead event listener** — `shadow.querySelectorAll('.strategy-btn').forEach(...)` in `_bindEvents()` was attaching click handlers to elements that are never rendered. The `_loadStrategy` property is hardcoded to `'FULL'` in the constructor and was never changed at runtime.
+- No bug fixes in this release — the full code audit confirmed all existing code is correct after the 5 bug fixes in v3.12.3.
+
+---
+
 ## [3.12.3] — 2026-11-30
 
 ### Fix: 5 product bugs · Header + topSyncBtn polish
