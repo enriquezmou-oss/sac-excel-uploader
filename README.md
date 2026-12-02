@@ -1,6 +1,6 @@
 # Excel Planning Uploader Pro — SAP Analytics Cloud Custom Widget
 
-> Enterprise-grade Web Component for SAP Analytics Cloud (SAC) **v3.12.5** — Multi-sheet Excel/CSV/TXT consolidation, configurable validation semaphores, Assisted Code Auto-Fix, Full load engine with Replace/Update/Append modes, **direct DIS write-back to SAC planning models**, persistent quick-action bar, drill-down Audit Monitor with multi-format exports, and SAP Fiori Horizon UX.
+> Enterprise-grade Web Component for SAP Analytics Cloud (SAC) **v3.12.6** — Multi-sheet Excel/CSV/TXT consolidation, configurable validation semaphores, Assisted Code Auto-Fix, Full load engine with Replace/Update/Append modes, **direct DIS write-back to SAC planning models**, persistent quick-action bar, drill-down Audit Monitor with multi-format exports, and SAP Fiori Horizon UX.
 
 **Vendor:** Jose Enriquez SixSevenGroup
 
@@ -192,6 +192,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 
 | Version | Date | Summary |
 |---------|------|---------|
+| **3.12.6** | 2026-12-02 | Code cleanup: removed remaining diagnostic console calls in _resolveDISModelId and _pollJobStatus |
 | **3.12.5** | 2026-12-02 | Code cleanup: removed all diagnostic console.log noise (19 calls) |
 | **3.12.4** | 2026-12-02 | Dead code removal: stale header comment, 8 dead CSS rules, dead event listener |
 | **3.12.3** | 2026-11-30 | 5 product bug fixes + header/topSyncBtn polish |

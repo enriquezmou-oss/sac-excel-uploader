@@ -5,6 +5,16 @@ Format: **[version] — date — summary**
 
 ---
 
+## [3.12.6] — 2026-12-02
+
+### Code cleanup · Remove remaining diagnostic console calls
+
+- **Removed `console.log` in `_resolveDISModelId`** — diagnostic "resolved X → GUID" call removed; resolution is tracked by `_sacDISModelId` state.
+- **Removed `console.warn` + `console.log` in `_pollJobStatus`** — HTTP error warn on failed poll attempt and per-attempt status log removed. Silent retry is correct behaviour; job failure is surfaced by thrown `Error` on `failStatuses`.
+- Zero functional changes — strictly noise removal.
+
+---
+
 ## [3.12.5] — 2026-12-02
 
 ### Code cleanup · Remove diagnostic console.log noise

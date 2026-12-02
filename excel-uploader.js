@@ -6,7 +6,7 @@
  */
 if (typeof ExcelUploaderPro === 'undefined') {
 
-const _EPM_VERSION = '3.12.5';
+const _EPM_VERSION = '3.12.6';
 
 const _EPM_CHANGELOG = [
   { v: '3.12.3', date: '2026-11-30', title: 'Fix: 5 product bugs — compiled rules sentinel, picker sort, shadow blur, history trim, picker error close',
@@ -1132,7 +1132,6 @@ class ExcelUploaderPro extends HTMLElement {
       if (match?.modelID) {
         this._sacDISModelId = match.modelID;
         this._storageSet('sac_dis_guid', match.modelID);
-        console.log('[DIS] resolved', this._sacModelId, '→', match.modelID);
         // Also populate MODEL NAME from the matched model description
         const desc = match.modelDescription || match.description || match.label || match.modelName || '';
         if (desc && desc !== this._sacModelId) {
@@ -1362,12 +1361,11 @@ class ExcelUploaderPro extends HTMLElement {
         method: 'GET', credentials: 'include',
         headers: { 'Accept': 'application/json', ...(extraHeaders || {}) }
       });
-      if (!r.ok) { console.warn('[DIS poll] HTTP ' + r.status + ' on attempt ' + (i+1)); continue; }
+      if (!r.ok) { continue; }
       const body   = await r.json().catch(() => ({}));
       // SAC DIS may return OData format { d: { status: ... } } or flat { status: ... }
       const inner  = body.d || body;
       const status = (inner.jobStatus || inner.status || body.jobStatus || body.status || '').toUpperCase();
-      console.log('[DIS poll] attempt', i+1, '— status:', status || '(empty)', JSON.stringify(inner).slice(0, 120));
       if (targetStatuses.some(s => status === s || status.startsWith(s))) return body;
       if ((failStatuses || []).some(s => status.startsWith(s.toUpperCase()) || s.toUpperCase().startsWith(status))) {
         throw new Error('SAC DIS job ' + status + ': ' + (inner.message || inner.errorMessage || body.message || JSON.stringify(inner).slice(0, 200)));
