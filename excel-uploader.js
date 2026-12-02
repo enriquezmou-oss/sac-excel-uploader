@@ -1,6 +1,6 @@
 /**
  * ExcelUploaderPro — SAP Analytics Cloud Custom Widget
- * Version: 3.12.2
+ * Version: 3.12.3
  * Requires: SheetJS (loaded via CDN automatically if not present)
  * Tag:      <custom-excel-uploader-pro>
  *
@@ -2473,6 +2473,7 @@ class ExcelUploaderPro extends HTMLElement {
     const topSyncBtn = shadow.getElementById('topSyncBtn');
     if (topSyncBtn) {
       topSyncBtn.addEventListener('click', () => {
+        if (this._isLoading) { this._notify('Sync already in progress…', 'info'); return; }
         if (!this._targetVersion || !this._targetDate) {
           this._notify('⚠️ Set Version and Period (🎯 SAC Load Target) before synchronizing.', 'error'); return;
         }
@@ -2486,7 +2487,6 @@ class ExcelUploaderPro extends HTMLElement {
         this._step = 3;
         this._render();
         setTimeout(() => {
-          if (this._isLoading) return;
           const fb = this._shadow && this._shadow.getElementById('finishBtn');
           if (fb) fb.click();
         }, 60);
