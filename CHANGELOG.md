@@ -5,6 +5,17 @@ Format: **[version] — date — summary**
 
 ---
 
+## [3.12.5] — 2026-12-02
+
+### Code cleanup · Remove diagnostic console.log noise
+
+- **Removed all development-time `console.log` statements** from three DIS API methods: `_fetchModelDimensions` (5 calls), `_discoverTenantUUID` (4 calls), and `_callDISApi` (10 calls). These were added during development and are not appropriate in a production widget.
+- **Removed unused `label` variable** in `_callDISApi` data-upload loop — it was declared but only referenced in a `console.log` that was removed.
+- **Fixed double blank line** at `topPublishBtn` event block boundary (cosmetic, left by v3.12.4 dead code removal).
+- No bug fixes in this release — cleanup only.
+
+---
+
 ## [3.12.4] — 2026-12-02
 
 ### Dead code removal · Full audit pass

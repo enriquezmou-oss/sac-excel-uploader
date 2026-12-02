@@ -6,7 +6,7 @@
  */
 if (typeof ExcelUploaderPro === 'undefined') {
 
-const _EPM_VERSION = '3.12.4';
+const _EPM_VERSION = '3.12.5';
 
 const _EPM_CHANGELOG = [
   { v: '3.12.3', date: '2026-11-30', title: 'Fix: 5 product bugs — compiled rules sentinel, picker sort, shadow blur, history trim, picker error close',
@@ -789,11 +789,10 @@ class ExcelUploaderPro extends HTMLElement {
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
             body: fpaBody
           });
-          console.log('[DIS] FPA probe', r.status, url.replace(base, ''));
           if (r.ok) {
             const data = await r.json().catch(() => null);
             if (data) { dims = this._parseDimensionsFromFPA(data); }
-            if (dims.length > 0) { console.log('[DIS] dimensions via FPA REST from:', url); break; }
+            if (dims.length > 0) { break; }
           }
         } catch (_) { continue; }
       }
@@ -822,21 +821,18 @@ class ExcelUploaderPro extends HTMLElement {
             const ct = r.headers.get('content-type') || '';
             if (ct.includes('xml')) {
               const xml = await r.text().catch(() => null);
-              console.log('[DIS] dim probe', r.status, url.replace(base, ''), '→ XML', xml?.slice(0, 300));
               if (r.ok && xml) { dims = this._parseDimensionsFromXml(xml); }
             } else {
               const data = await r.json().catch(() => null);
-              console.log('[DIS] dim probe', r.status, url.replace(base, ''), '→', JSON.stringify(data)?.slice(0, 200));
               if (r.ok && data) { dims = this._parseDimensions(data); }
             }
-            if (dims.length > 0) { console.log('[DIS] dimensions from:', url); break; }
+            if (dims.length > 0) { break; }
           } catch (_) { continue; }
         }
       }
 
       this._sacModelDimensions = dims;
       if (dims.length > 0) this._autoMapColumns();
-      console.log('[DIS] model dimensions:', dims.map(d => d.id).join(', ') || '(none)');
       if (dims.length === 0) {
         this._sacDimError = 'Could not load model dimensions automatically. Configure column mapping manually.';
       }
@@ -883,7 +879,6 @@ class ExcelUploaderPro extends HTMLElement {
           || null;
         if (u && u !== DEFAULT_USER) {
           this._currentUser = u;
-          console.log('[User] auto-detected from SAC globals:', u);
         }
       }
       if (this._cachedTenantUUID) return this._cachedTenantUUID;
@@ -909,7 +904,7 @@ class ExcelUploaderPro extends HTMLElement {
             const u = data?.user?.loginName || data?.user?.name || data?.loginName
               || data?.userName || data?.user?.email || data?.state?.user?.loginName
               || data?.data?.user?.loginName || null;
-            if (u && u !== 'SAP User (Planning)') { this._currentUser = u; console.log('[User] detected from session GET:', u); }
+            if (u && u !== 'SAP User (Planning)') { this._currentUser = u; }
             if (this._cachedTenantUUID) return this._cachedTenantUUID;
           }
         }
@@ -929,7 +924,7 @@ class ExcelUploaderPro extends HTMLElement {
           const uuid = data?.tenantId || data?.tenant || data?.id || null;
           if (uuid && /^[0-9a-f-]{36}$/i.test(uuid)) { this._cachedTenantUUID = uuid; return uuid; }
           const u = data?.user?.loginName || data?.loginName || data?.userName || null;
-          if (u && u !== 'SAP User (Planning)') { this._currentUser = u; console.log('[User] auto-detected from session POST:', u); }
+          if (u && u !== 'SAP User (Planning)') { this._currentUser = u; }
         }
       }
     } catch (_) {}
@@ -952,7 +947,6 @@ class ExcelUploaderPro extends HTMLElement {
               || data?.name || data?.email || data?.id || null;
             if (u && u !== 'SAP User (Planning)') {
               this._currentUser = u;
-              console.log('[User] auto-detected from', url.replace(sessionBase, ''), ':', u);
               break;
             }
           }
@@ -1169,7 +1163,6 @@ class ExcelUploaderPro extends HTMLElement {
     // ── 0. Resolve DIS internal GUID ─────────────────────────────────────────
     _setLoading('🔍 Resolving model ID in SAC DIS…');
     const disModelId = await this._resolveDISModelId();
-    console.log('[DIS] modelId:', disModelId, '| technical:', this._sacModelId, '| cached GUID:', this._sacDISModelId || '(none)');
 
     // ── 1. Build SAC-name rows (enables client-side merge), then CSV ──────────
     const disExcluded = new Set(this._disExcludedCols || ['DESCRIPTION']);
@@ -1239,8 +1232,6 @@ class ExcelUploaderPro extends HTMLElement {
       csvLines.push(vals.join(','));
     }
     const csvBody = csvLines.join('\n');
-    console.log('[DIS] CSV header:', csvLines[0]);
-    console.log('[DIS] CSV rows:', csvLines.length - 1, '| first row:', csvLines[1] || '(empty)');
 
     // ── 2. CSRF token ─────────────────────────────────────────────────────────
     _setLoading('🔑 Fetching CSRF token from SAC DIS…');
@@ -1250,7 +1241,6 @@ class ExcelUploaderPro extends HTMLElement {
       headers: { 'x-csrf-token': 'fetch', 'Accept': 'application/json', ...DIS_HEADER }
     });
     const csrfToken = csrfResp.headers.get('x-csrf-token') || csrfResp.headers.get('X-Csrf-Token') || '';
-    console.log('[DIS] CSRF:', csrfToken ? '✅ obtained' : '❌ empty (HTTP ' + csrfResp.status + ')');
 
     // ── 3. Create job + upload data (single-step CSV POST) ───────────────────
     // Write mode (Update/Append) is handled client-side in step 1b — DIS v1 always Replaces.
@@ -1264,12 +1254,10 @@ class ExcelUploaderPro extends HTMLElement {
         headers: { 'Content-Type': 'text/csv', 'x-csrf-token': csrfToken, ...DIS_HEADER },
         body: csvBody
       });
-      console.log('[DIS] job create (CSV' + (isNonReplace ? ', ' + this._importMethod + ' mode' : '') + ')', iType, 'HTTP', r.status);
       if (r.ok) { jobCreateResp = r; usedImportType = iType; break; }
       let errBody = {};
       try { errBody = await r.clone().json(); } catch (_) {}
       const errMsg = JSON.stringify(errBody);
-      console.log('[DIS] POST', iType, 'HTTP', r.status, '| error body:', errMsg.slice(0, 400));
       if (r.status !== 404 && !errMsg.includes('1704-1801-3304')) {
         const msg = errBody?.error?.message || errBody?.message || errBody?.errorDetails?.[0]?.message || 'Upload+Create HTTP ' + r.status;
         throw new Error(msg);
@@ -1284,14 +1272,12 @@ class ExcelUploaderPro extends HTMLElement {
     if (usedImportType && usedImportType !== this._sacImportType) {
       this._sacImportType = usedImportType;
       this._storageSet('sac_import_type', usedImportType);
-      console.log('[DIS] auto-detected importType:', usedImportType);
     }
 
     const jobCreateBody = await jobCreateResp.json().catch(() => ({}));
     const jobId  = jobCreateBody.jobID || jobCreateBody.jobId || jobCreateBody.id;
     const jobUrl = jobCreateBody.jobURL || jobCreateBody.jobUrl || '';
     if (!jobId) throw new Error('SAC DIS did not return a jobID: ' + JSON.stringify(jobCreateBody));
-    console.log('[DIS] jobId:', jobId, '| jobURL:', jobUrl || '(none)', '| importType:', usedImportType);
 
     // ── 4. Upload CSV data (two-step tenant: job created empty) ──────────────
     // Check initial job status; if READY_FOR_DATA the tenant requires a separate data upload.
@@ -1303,7 +1289,6 @@ class ExcelUploaderPro extends HTMLElement {
     });
     const jobCheckBody  = jobCheckResp.ok ? await jobCheckResp.json().catch(() => ({})) : {};
     const jobInitStatus = ((jobCheckBody.d || jobCheckBody).jobStatus || (jobCheckBody.d || jobCheckBody).status || '').toUpperCase();
-    console.log('[DIS] job initial status:', jobInitStatus || '(unknown)');
 
     if (jobInitStatus === 'READY_FOR_DATA') {
       let dataUploaded = false;
@@ -1319,15 +1304,13 @@ class ExcelUploaderPro extends HTMLElement {
           },
           body: csvBody
         });
-        const label = dataUrl === jobUrl ? 'jobURL' : (dataUrl.endsWith('/data') ? 'jobId/data' : 'jobId');
-        console.log('[DIS] data upload', label, 'HTTP:', dataResp.status);
         if (dataResp.ok) { dataUploaded = true; break; }
         if (dataResp.status === 405 || dataResp.status === 404) continue;
         let msg = 'Data upload HTTP ' + dataResp.status;
         try { const b = await dataResp.json(); msg = b?.error?.message || b?.message || msg; } catch (_) {}
         throw new Error(msg);
       }
-      if (!dataUploaded) console.warn('[DIS] data upload: no endpoint accepted the CSV (', dataUrls.join(', '), ')');
+      if (!dataUploaded) { /* all data-upload endpoints failed — job may still auto-execute */ }
     }
 
     // ── 5. Run the job ────────────────────────────────────────────────────────
@@ -1336,15 +1319,12 @@ class ExcelUploaderPro extends HTMLElement {
       method: 'POST', credentials: 'include',
       headers: { 'x-csrf-token': csrfToken, ...DIS_HEADER }
     });
-    console.log('[DIS] run HTTP:', runResp.status);
     if (!runResp.ok && runResp.status !== 405 && runResp.status !== 412) {
       let msg = 'Run HTTP ' + runResp.status;
       try { const b = await runResp.json(); msg = b?.error?.message || b?.message || msg; } catch (_) {}
       throw new Error(msg);
     }
-    if (runResp.status === 405 || runResp.status === 412) {
-      console.log('[DIS] run endpoint returned', runResp.status, '— proceeding to poll');
-    }
+    if (runResp.status === 405 || runResp.status === 412) { /* auto-execute tenant — proceed to poll */ }
 
     // ── 6. Poll GET /jobs/{jobId} until successful ────────────────────────────
     _setLoading('⏳ Waiting for SAC DIS confirmation…');
@@ -1365,7 +1345,6 @@ class ExcelUploaderPro extends HTMLElement {
         const invBody = await invResp.json().catch(() => ({}));
         const records = invBody.value || invBody.invalidRecords || invBody.records || (Array.isArray(invBody) ? invBody : []);
         if (records.length > 0) {
-          console.warn('[DIS] invalidrecords (' + records.length + '):', JSON.stringify(records).slice(0, 300));
           pollResult._invalidRecords = records;
           pollResult._invalidCount   = records.length;
         }
@@ -2472,7 +2451,6 @@ class ExcelUploaderPro extends HTMLElement {
         }));
       });
     }
-
 
     const clearHistoryBtn = shadow.getElementById('clearHistoryBtn');
     if (clearHistoryBtn) {
