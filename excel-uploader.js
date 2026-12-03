@@ -6,7 +6,7 @@
  */
 if (typeof ExcelUploaderPro === 'undefined') {
 
-const _EPM_VERSION = '3.12.6';
+const _EPM_VERSION = '3.13.0';
 
 const _EPM_CHANGELOG = [
   { v: '3.12.3', date: '2026-11-30', title: 'Fix: 5 product bugs — compiled rules sentinel, picker sort, shadow blur, history trim, picker error close',
@@ -404,6 +404,15 @@ class ExcelUploaderPro extends HTMLElement {
     this._reloadTimer         = null;
     this._reloadCancelHandler = null;
     this._existingDataInfo    = null; // set by SAC story script via existingDataInfo property
+    // Joule AI
+    this._aiTokenUrl      = '';
+    this._aiClientId      = '';
+    this._aiClientSecret  = '';
+    this._aiDeploymentUrl = '';
+    this._aiResourceGroup = 'default';
+    this._jouMessages     = []; // [{role:'user'|'assistant', content:'...'}]
+    this._jouLoading      = false;
+    this._jouInputDraft   = '';
     this._ensureXLSX();
     if (this._sacModelId) this._fetchModelInfo();
     this._render();
@@ -495,12 +504,47 @@ class ExcelUploaderPro extends HTMLElement {
   // SAC story script bridge — callable from Application Builder via webcomponent.json "methods"
   setExistingDataInfo(dataJson) { this.existingDataInfo = dataJson; }
 
+  // ── Joule AI Core properties (configure in SAC Builder — never stored locally) ──
+  get aiTokenUrl()      { return this._aiTokenUrl; }
+  set aiTokenUrl(val)   { this._aiTokenUrl = String(val || '').trim(); }
+  get aiClientId()      { return this._aiClientId; }
+  set aiClientId(val)   { this._aiClientId = String(val || '').trim(); }
+  get aiClientSecret()  { return this._aiClientSecret; }
+  set aiClientSecret(val) { this._aiClientSecret = String(val || ''); }
+  get aiDeploymentUrl() { return this._aiDeploymentUrl; }
+  set aiDeploymentUrl(val) { this._aiDeploymentUrl = String(val || '').trim().replace(/\/+$/, ''); }
+  get aiResourceGroup() { return this._aiResourceGroup; }
+  set aiResourceGroup(val) { this._aiResourceGroup = String(val || 'default').trim() || 'default'; }
+
+  _storyId() {
+    try { const m = window.location.href.match(/#\/story\/[^/]*\/([^?&#/]+)/); return m ? m[1] : null; } catch (_) { return null; }
+  }
+
+  _storyKey(key) {
+    const id = this._storyId();
+    return id ? 'story:' + id + ':' + key : key;
+  }
+
   _storageGet(key) {
-    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+    const nsKey = this._storyKey(key);
+    try {
+      const raw = localStorage.getItem(nsKey);
+      if (raw !== null) return JSON.parse(raw);
+      // Migration: if namespaced key is empty but legacy unnamespaced key has data, promote it
+      if (nsKey !== key) {
+        const legacy = localStorage.getItem(key);
+        if (legacy !== null) {
+          localStorage.setItem(nsKey, legacy); // promote to story namespace
+          return JSON.parse(legacy);
+        }
+      }
+      return null;
+    } catch (e) { return null; }
   }
 
   _storageSet(key, val) {
-    try { if (val === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(val)); } catch (e) {
+    const nsKey = this._storyKey(key);
+    try { if (val === null) localStorage.removeItem(nsKey); else localStorage.setItem(nsKey, JSON.stringify(val)); } catch (e) {
       if (e && e.name !== 'QuotaExceededError') console.warn('[ExcelUploaderPro] localStorage write failed:', e.message);
     }
   }
@@ -1204,12 +1248,13 @@ class ExcelUploaderPro extends HTMLElement {
       const ver        = this._targetVersion || '—';
       const dat        = this._targetDate    || '—';
 
+      const appendNoData = this._importMethod === 'append' && !this._existingDataInfo?.rows?.length;
       const disNote = isAccumMode
         ? 'Accumulate mode: the widget sums your uploaded increments to the existing SAC values before sending to DIS.\nSAC DIS will store the final accumulated totals shown above.'
         : this._importMethod === 'update'
           ? 'Update mode: SAC DIS replaces matching rows with the uploaded values.\nRows in SAC that are NOT in the Excel are automatically appended to the CSV so DIS never deletes them.\nIf existingDataInfo is populated, the widget adds those preserved rows before uploading.'
           : 'Append mode: adds new rows; existing rows with matching keys are replaced.\nOnly available for public versions (factData). For private versions, DIS replaces the full block.';
-      const proceed = await this._showConfirmModal({ modeLabel, ver, dat, sacRows, sacCols, isAccumMode, disNote });
+      const proceed = await this._showConfirmModal({ modeLabel, ver, dat, sacRows, sacCols, isAccumMode, disNote, appendNoData });
       if (!proceed) {
         this._isLoading = false;
         this._render();
@@ -2740,9 +2785,34 @@ class ExcelUploaderPro extends HTMLElement {
         }
       });
     }
+
+    // ── Joule events ──────────────────────────────────────────────────────────
+    const jouSendBtn  = shadow.getElementById('jouSendBtn');
+    const jouInput    = shadow.getElementById('jouInput');
+    const jouClearBtn = shadow.getElementById('jouClearBtn');
+    if (jouSendBtn) {
+      jouSendBtn.addEventListener('click', () => {
+        const msg = jouInput ? jouInput.value.trim() : '';
+        if (msg) { jouInput.value = ''; this._jouInputDraft = ''; this._jouSend(msg); }
+      });
+    }
+    if (jouInput) {
+      jouInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (jouSendBtn) jouSendBtn.click(); }
+      });
+      jouInput.addEventListener('input', e => { this._jouInputDraft = e.target.value; });
+      // Restore draft cursor position after render
+      if (this._jouInputDraft) { jouInput.value = this._jouInputDraft; jouInput.setSelectionRange(jouInput.value.length, jouInput.value.length); }
+    }
+    if (jouClearBtn) {
+      jouClearBtn.addEventListener('click', () => { this._jouMessages = []; this._jouInputDraft = ''; this._render(); });
+    }
+    shadow.querySelectorAll('.jou-chip').forEach(chip => {
+      chip.addEventListener('click', () => this._jouSend(chip.dataset.prompt));
+    });
   }
 
-  _showConfirmModal({ modeLabel, ver, dat, sacRows, sacCols, isAccumMode, disNote }) {
+  _showConfirmModal({ modeLabel, ver, dat, sacRows, sacCols, isAccumMode, disNote, appendNoData }) {
     return new Promise(resolve => {
       const uploadedRows  = sacRows.filter(r => !r._wasPreserved);
       const preservedRows = sacRows.filter(r => r._wasPreserved);
@@ -2827,6 +2897,12 @@ class ExcelUploaderPro extends HTMLElement {
           // Body
           + '<div style="padding:16px 20px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:12px;">'
 
+            // Append-without-existingDataInfo warning
+            + (appendNoData ? '<div style="background:#FEF7EE;border:1px solid #F9B25B;border-left:4px solid #E76500;border-radius:6px;padding:10px 14px;display:flex;gap:10px;align-items:flex-start;">'
+                + '<svg width="16" height="16" viewBox="0 0 16 16" style="flex-shrink:0;margin-top:1px;"><path d="M8 1L15.5 14.5H0.5L8 1Z" stroke="#E76500" stroke-width="1.5" fill="none"/><text x="8" y="13" text-anchor="middle" font-size="8" fill="#E76500" font-weight="bold">!</text></svg>'
+                + '<div style="color:#1D2D3E;font-size:12px;line-height:1.65;"><b style="color:#E76500;">Sin datos existentes del modelo.</b> El widget no recibió <code style="background:#F5E6D3;padding:1px 4px;border-radius:3px;font-size:11px;">existingDataInfo</code> de la historia SAC — no puede comparar con filas ya cargadas para esta versión/periodo. DIS puede reemplazar o duplicar datos silenciosamente.<br>Verifica que <code style="background:#F5E6D3;padding:1px 4px;border-radius:3px;font-size:11px;">Table_1 → onResultChanged</code> llama a <code style="background:#F5E6D3;padding:1px 4px;border-radius:3px;font-size:11px;">setExistingDataInfo()</code>.</div>'
+              + '</div>' : '')
+
             // Target card
             + '<div style="background:#F7F9FB;border:1px solid #E8ECF0;border-radius:6px;padding:14px 16px;">'
               + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">'
@@ -2875,6 +2951,216 @@ class ExcelUploaderPro extends HTMLElement {
       okBtn.addEventListener('click',     () => { overlay.remove(); resolve(true); });
       overlay.addEventListener('click',   e => { if (e.target === overlay) { overlay.remove(); resolve(false); } });
     });
+  }
+
+  // ── Joule AI methods ──────────────────────────────────────────────────────────
+
+  _aiIsConfigured() {
+    return !!(this._aiDeploymentUrl && this._aiClientId && this._aiClientSecret && this._aiTokenUrl);
+  }
+
+  async _aiGetToken() {
+    const now = Date.now();
+    const cached = sessionStorage.getItem('jou_ai_token');
+    const exp    = Number(sessionStorage.getItem('jou_ai_token_exp') || 0);
+    if (cached && exp > now + 60000) return cached;
+
+    const creds = btoa(this._aiClientId + ':' + this._aiClientSecret);
+    const r = await fetch(this._aiTokenUrl, {
+      method: 'POST',
+      headers: { 'Authorization': 'Basic ' + creds, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'grant_type=client_credentials'
+    });
+    if (!r.ok) throw new Error('Joule token fetch failed: HTTP ' + r.status);
+    const data = await r.json();
+    const token = data.access_token;
+    const expMs = now + (Number(data.expires_in || 3600) * 1000);
+    sessionStorage.setItem('jou_ai_token', token);
+    sessionStorage.setItem('jou_ai_token_exp', String(expMs));
+    return token;
+  }
+
+  _jouBuildContext() {
+    const rows      = this._rows || [];
+    const cols      = rows.length > 0 ? Object.keys(rows[0]).filter(k => !k.startsWith('_')) : [];
+    const reqCols   = this._requiredCols || [];
+    const sample    = rows.slice(0, 5).map(r => {
+      const o = {};
+      cols.slice(0, 10).forEach(c => { o[c] = r[c]; });
+      return o;
+    });
+    const valStats  = this._computeStats ? this._computeStats() : {};
+    const blocking  = valStats.blockingRows  || 0;
+    const preventive = valStats.preventiveRows || 0;
+    const checks    = valStats.checkRows     || 0;
+    const files     = this._fileQueue ? this._fileQueue.length : 0;
+
+    return 'Eres Joule, el copiloto de IA de SAP, integrado en el widget Excel Planning Uploader Pro de SAP Analytics Cloud.\n'
+      + 'Ayudas al usuario de planificación a entender y preparar sus datos antes de subirlos al modelo SAC.\n'
+      + 'Responde siempre en el idioma en que te hable el usuario. Sé conciso y práctico.\n\n'
+      + '## Estado actual del widget\n'
+      + '- Modelo SAC: ' + (this._sacModelId || '(no configurado)') + (this._sacModelDesc ? ' — ' + this._sacModelDesc : '') + '\n'
+      + '- Ficheros cargados: ' + files + ' fichero(s), ' + rows.length + ' filas totales\n'
+      + '- Columnas del fichero: ' + (cols.join(', ') || '(ninguna)') + '\n'
+      + '- Columnas requeridas configuradas: ' + (reqCols.join(', ') || '(ninguna)') + '\n'
+      + '- Modo de carga: ' + (this._importMethod || 'replace') + '\n'
+      + '- Versión objetivo: ' + (this._targetVersion || '(sin definir)') + '\n'
+      + '- Periodo objetivo: ' + (this._targetDate || '(sin definir)') + '\n'
+      + '- Resumen de validación: ' + blocking + ' errores bloqueantes, ' + preventive + ' preventivos, ' + checks + ' checks\n'
+      + (sample.length > 0 ? '- Muestra de datos (primeras ' + sample.length + ' filas):\n' + JSON.stringify(sample, null, 2) + '\n' : '');
+  }
+
+  async _jouSend(message) {
+    if (!message || this._jouLoading) return;
+    this._jouMessages.push({ role: 'user', content: message });
+    this._jouLoading = true;
+    this._render();
+    try {
+      const token = await this._aiGetToken();
+      const resp  = await fetch(this._aiDeploymentUrl, {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + token,
+          'Content-Type': 'application/json',
+          'AI-Resource-Group': this._aiResourceGroup
+        },
+        body: JSON.stringify({
+          anthropic_version: 'bedrock-2023-05-31',
+          max_tokens: 1024,
+          system: this._jouBuildContext(),
+          messages: this._jouMessages
+        })
+      });
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => '');
+        throw new Error('HTTP ' + resp.status + (errBody ? ': ' + errBody.slice(0, 200) : ''));
+      }
+      const data   = await resp.json();
+      const answer = (data.content && data.content[0] && data.content[0].text) ? data.content[0].text : '(sin respuesta)';
+      this._jouMessages.push({ role: 'assistant', content: answer });
+    } catch (e) {
+      this._jouMessages.push({ role: 'assistant', content: '⚠️ Error al contactar con Joule: ' + e.message });
+    }
+    this._jouLoading = false;
+    this._render();
+    // Scroll chat to bottom after render
+    setTimeout(() => {
+      const area = this._shadow && this._shadow.getElementById('jouMsgs');
+      if (area) area.scrollTop = area.scrollHeight;
+    }, 50);
+  }
+
+  _jouRenderMarkdown(raw) {
+    // Escape HTML first, then apply safe markdown transforms
+    let t = this._esc(raw);
+    t = t.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    t = t.replace(/`([^`]+)`/g, '<code style="background:#F0F3F5;padding:1px 4px;border-radius:3px;font-size:11px;">$1</code>');
+    t = t.replace(/\n- /g, '<br>• ');
+    t = t.replace(/\n\n/g, '<br><br>');
+    t = t.replace(/\n/g, '<br>');
+    return t;
+  }
+
+  _renderJouleTab() {
+    const configured = this._aiIsConfigured();
+    const msgs       = this._jouMessages;
+    const loading    = this._jouLoading;
+    const hasRows    = (this._rows || []).length > 0;
+
+    // Quick action chips (shown only when no messages yet)
+    const chips = msgs.length === 0 && hasRows ? [
+      { icon: '📊', label: 'Analiza el fichero',    prompt: 'Analiza el fichero que he cargado: columnas, tipos de dato detectados, valores de muestra y número de filas.' },
+      { icon: '🚦', label: 'Explica los errores',   prompt: 'Explica en lenguaje sencillo los errores de validación actuales y cómo resolverlos.' },
+      { icon: '💡', label: 'Recomienda columnas',   prompt: 'Basándote en los nombres de columna del fichero, recomienda cuáles deberían ser las columnas requeridas para el modelo SAC.' },
+      { icon: '🔍', label: 'Detecta anomalías',     prompt: 'Revisa los datos de muestra y detecta valores atípicos, ceros sospechosos o formatos incorrectos.' }
+    ] : [];
+
+    // Message bubbles
+    const msgHtml = msgs.map(m => {
+      const isUser = m.role === 'user';
+      return `<div style="display:flex;justify-content:${isUser ? 'flex-end' : 'flex-start'};margin-bottom:10px;">
+        <div style="max-width:78%;padding:10px 14px;border-radius:${isUser ? '14px 14px 4px 14px' : '14px 14px 14px 4px'};background:${isUser ? '#0070F2' : '#F7F9FB'};color:${isUser ? '#FFF' : '#1D2D3E'};font-size:13px;line-height:1.6;border:1px solid ${isUser ? '#0070F2' : '#E8ECF0'};box-shadow:0 1px 3px rgba(0,0,0,0.06);">
+          ${isUser ? this._esc(m.content) : this._jouRenderMarkdown(m.content)}
+        </div>
+      </div>`;
+    }).join('');
+
+    // Skeleton while loading
+    const skeletonHtml = loading ? `<div style="display:flex;justify-content:flex-start;margin-bottom:10px;">
+      <div style="max-width:60%;padding:12px 16px;border-radius:14px 14px 14px 4px;background:#F7F9FB;border:1px solid #E8ECF0;">
+        <div style="height:10px;background:linear-gradient(90deg,#E8ECF0 25%,#D1D7DD 50%,#E8ECF0 75%);background-size:200% 100%;border-radius:5px;animation:jou-pulse 1.4s ease infinite;width:60%;margin-bottom:7px;"></div>
+        <div style="height:10px;background:linear-gradient(90deg,#E8ECF0 25%,#D1D7DD 50%,#E8ECF0 75%);background-size:200% 100%;border-radius:5px;animation:jou-pulse 1.4s ease infinite 0.2s;width:40%;"></div>
+      </div>
+    </div>` : '';
+
+    // Greeting (no messages yet)
+    const greetHtml = msgs.length === 0 ? `<div style="display:flex;justify-content:flex-start;margin-bottom:10px;">
+      <div style="max-width:78%;padding:10px 14px;border-radius:14px 14px 14px 4px;background:#F7F9FB;color:#1D2D3E;font-size:13px;line-height:1.6;border:1px solid #E8ECF0;">
+        ${hasRows
+          ? '¡Hola! He visto tu fichero cargado. ¿En qué te ayudo?'
+          : '¡Hola! Cuando cargues un fichero en la pestaña <b>Planning Upload Wizard</b>, podré analizar tus datos.'}
+      </div>
+    </div>` : '';
+
+    // Not-configured banner
+    const notConfigBanner = !configured ? `<div style="margin:20px;padding:16px 20px;background:#EEF5FE;border:1px solid #A8C8F5;border-radius:8px;text-align:center;color:#1D2D3E;font-size:13px;line-height:1.7;">
+      <div style="font-size:28px;margin-bottom:8px;">🔌</div>
+      <b>Joule no está configurado.</b><br>
+      Configura las siguientes propiedades en el <b>SAC Builder</b> (panel derecho de la historia):<br>
+      <code style="background:#D6E8FB;padding:2px 6px;border-radius:3px;font-size:12px;">aiTokenUrl</code> &nbsp;
+      <code style="background:#D6E8FB;padding:2px 6px;border-radius:3px;font-size:12px;">aiClientId</code> &nbsp;
+      <code style="background:#D6E8FB;padding:2px 6px;border-radius:3px;font-size:12px;">aiClientSecret</code> &nbsp;
+      <code style="background:#D6E8FB;padding:2px 6px;border-radius:3px;font-size:12px;">aiDeploymentUrl</code>
+    </div>` : '';
+
+    return `
+      <style>
+        @keyframes jou-pulse {
+          0%,100% { background-position: 200% 0; }
+          50%      { background-position: -200% 0; }
+        }
+      </style>
+      <!-- Joule header -->
+      <div style="padding:14px 20px 10px;border-bottom:1px solid #E8ECF0;display:flex;align-items:center;gap:12px;flex-shrink:0;background:#FAFAFA;">
+        <svg width="34" height="34" viewBox="0 0 34 34" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="17" cy="17" r="17" fill="#0057B8"/>
+          ${[0,45,90,135,180,225,270,315].map(a => {
+            const r = 13, ri = 8.5, rad = a * Math.PI / 180;
+            const x1 = 17 + ri * Math.cos(rad), y1 = 17 + ri * Math.sin(rad);
+            const x2 = 17 + r  * Math.cos(rad), y2 = 17 + r  * Math.sin(rad);
+            return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#fff" stroke-width="${a % 90 === 0 ? 2.5 : 1.5}" stroke-linecap="round"/>`;
+          }).join('')}
+          <circle cx="17" cy="17" r="4.5" fill="#fff"/>
+        </svg>
+        <div>
+          <div style="font-weight:800;font-size:15px;color:#1D2D3E;letter-spacing:.2px;">Joule</div>
+          <div style="font-size:11px;color:#8B9BAC;margin-top:1px;">SAP AI Copilot · <span style="color:#0057B8;">Powered by Claude</span></div>
+        </div>
+        ${msgs.length > 0 ? `<button id="jouClearBtn" style="margin-left:auto;background:none;border:1px solid #D1D7DD;border-radius:16px;padding:4px 12px;font-size:11px;color:#556B82;cursor:pointer;font-family:inherit;">Nueva conversación</button>` : ''}
+      </div>
+
+      ${notConfigBanner}
+
+      ${configured ? `
+      <!-- Messages area -->
+      <div id="jouMsgs" style="flex:1;overflow-y:auto;padding:16px 20px;min-height:0;">
+        ${greetHtml}${msgHtml}${skeletonHtml}
+      </div>
+
+      <!-- Quick action chips (only before first message) -->
+      ${chips.length > 0 ? `<div style="padding:0 20px 10px;display:flex;flex-wrap:wrap;gap:8px;flex-shrink:0;">
+        ${chips.map(c => `<button class="jou-chip" data-prompt="${this._esc(c.prompt)}" style="background:#F0F5FF;border:1px solid #A8C8F5;border-radius:16px;padding:6px 14px;font-size:12px;color:#0070F2;cursor:pointer;font-family:inherit;font-weight:600;transition:background .15s;" onmouseover="this.style.background='#D6E8FB'" onmouseout="this.style.background='#F0F5FF'">${this._esc(c.icon + ' ' + c.label)}</button>`).join('')}
+      </div>` : ''}
+
+      <!-- Input row -->
+      <div style="padding:12px 20px;border-top:1px solid #E8ECF0;display:flex;gap:10px;align-items:flex-end;flex-shrink:0;background:#FAFAFA;">
+        <textarea id="jouInput" rows="2" placeholder="Escribe algo a Joule…" ${loading ? 'disabled' : ''} style="flex:1;resize:none;border:1px solid #D1D7DD;border-radius:8px;padding:9px 12px;font-size:13px;font-family:inherit;color:#1D2D3E;outline:none;line-height:1.5;background:${loading ? '#F7F9FB' : '#FFF'};">${this._esc(this._jouInputDraft)}</textarea>
+        <button id="jouSendBtn" ${loading ? 'disabled' : ''} style="background:${loading ? '#D1D7DD' : '#0070F2'};color:#FFF;border:none;border-radius:8px;padding:10px 18px;font-size:13px;font-weight:700;cursor:${loading ? 'not-allowed' : 'pointer'};font-family:inherit;white-space:nowrap;transition:background .15s;">
+          ${loading ? '…' : 'Enviar →'}
+        </button>
+      </div>
+      ` : ''}
+    `;
   }
 
   _accumulateWithExisting(uploadedSacRows, existingRows, sacCols) {
@@ -4229,6 +4515,7 @@ class ExcelUploaderPro extends HTMLElement {
           <div class="nav-tab ${this._activeTab === 'rulesTab' ? 'active' : ''}" data-target="rulesTab">⚙️ Validation Rules & Assisted Code (${activeRulesCount})</div>
           <div class="nav-tab ${this._activeTab === 'transformTab' ? 'active' : ''}" data-target="transformTab">🔄 Transform &amp; Convert</div>
           <div class="nav-tab ${this._activeTab === 'monitorTab' ? 'active' : ''}" data-target="monitorTab">🛡️ Audit Monitor (${this._history.length})</div>
+          <div class="nav-tab ${this._activeTab === 'jouTab' ? 'active' : ''}" data-target="jouTab">✨ Joule</div>
         </div>
 
         <div id="uploaderTab" class="tab-content" style="display:${this._activeTab === 'uploaderTab' ? 'block' : 'none'};">
@@ -4708,6 +4995,10 @@ class ExcelUploaderPro extends HTMLElement {
 
         <div id="monitorTab" class="tab-content" style="display:${this._activeTab === 'monitorTab' ? 'block' : 'none'};">
           ${this._renderAuditMonitor()}
+        </div>
+
+        <div id="jouTab" class="tab-content" style="display:${this._activeTab === 'jouTab' ? 'flex' : 'none'};flex-direction:column;height:100%;min-height:0;">
+          ${this._renderJouleTab()}
         </div>
       </div>
     `;

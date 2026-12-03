@@ -5,7 +5,33 @@ Format: **[version] — date — summary**
 
 ---
 
-## [3.12.6] — 2026-12-02
+## [3.13.0] — 2026-12-03
+
+### Feature release · Persistencia por historia + Append seguro + Joule AI
+
+#### 💾 Persistencia de configuración por historia SAC
+- Añadidos `_storyId()` y `_storyKey()` — extraen el story ID del hash de la URL SAC (`#/story/storys.story/STORYID`) y lo usan como namespace para todos los keys de localStorage.
+- `_storageGet`/`_storageSet` ahora escriben y leen bajo `story:{id}:{key}` cuando hay story ID detectado; sin story ID (Builder preview, iframe) se mantiene comportamiento previo con claves globales.
+- **Migración automática**: si no existe aún el key namespaced pero sí el global, el valor se promueve al namespace del story en la primera lectura — ninguna configuración existente se pierde.
+
+#### 📌 Append seguro sin existingDataInfo
+- El modal de confirmación de Append ahora detecta si `existingDataInfo` no fue proporcionado por la historia SAC.
+- Cuando se cumple la condición (`_importMethod === 'append'` y sin `existingDataInfo.rows`), muestra un banner ámbar prominente: advertencia de que DIS puede reemplazar filas existentes silenciosamente y cómo corregirlo.
+- El flujo de carga no cambia — la decisión final queda en el usuario.
+
+#### 🤖 Joule AI — nueva 5ª pestaña
+- Nueva pestaña **✨ Joule** en la barra de navegación.
+- Interfaz de chat completa: burbujas de usuario (azul SAP) y Joule (gris claro), skeleton loader durante la respuesta, renderizado básico de Markdown.
+- 4 quick-action chips (solo visibles antes del primer mensaje si hay filas cargadas): 📊 Analiza el fichero · 🚦 Explica los errores · 💡 Recomienda columnas · 🔍 Detecta anomalías.
+- Input con soporte Enter/Shift+Enter; botón "Nueva conversación" para resetear el chat.
+- **Backend**: SAP BTP AI Core — OAuth2 client credentials → Anthropic Messages API (`bedrock-2023-05-31`), token cacheado en sessionStorage.
+- **5 nuevas Builder properties**: `aiTokenUrl`, `aiClientId`, `aiClientSecret`, `aiDeploymentUrl`, `aiResourceGroup`.
+- **Sin credenciales configuradas**: la pestaña muestra un banner de onboarding con instrucciones del Builder.
+- Joule responde en el idioma de la pregunta. El contexto enviado incluye: modelo SAC, ficheros cargados, columnas, columnas requeridas, modo de carga, versión/periodo, resumen de validación y muestra de 5 filas.
+
+---
+
+## [3.12.6] — 2026-12-03
 
 ### Code cleanup · Remove remaining diagnostic console calls
 
