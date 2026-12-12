@@ -1,6 +1,6 @@
 /**
  * ExcelUploaderPro — SAP Analytics Cloud Custom Widget
- * Version: 3.12.3
+ * Version: 3.13.1
  * Requires: SheetJS (loaded via CDN automatically if not present)
  * Tag:      <custom-excel-uploader-pro>
  */
@@ -2983,17 +2983,17 @@ class ExcelUploaderPro extends HTMLElement {
   _jouBuildContext() {
     const rows      = this._rows || [];
     const cols      = rows.length > 0 ? Object.keys(rows[0]).filter(k => !k.startsWith('_')) : [];
-    const reqCols   = this._requiredCols || [];
+    const reqCols   = this._requiredColumns || [];
     const sample    = rows.slice(0, 5).map(r => {
       const o = {};
       cols.slice(0, 10).forEach(c => { o[c] = r[c]; });
       return o;
     });
-    const valStats  = this._computeStats ? this._computeStats() : {};
+    const valStats  = this._validateRows();
     const blocking  = valStats.blockingRows  || 0;
     const preventive = valStats.preventiveRows || 0;
     const checks    = valStats.checkRows     || 0;
-    const files     = this._fileQueue ? this._fileQueue.length : 0;
+    const files     = this._filesQueue ? this._filesQueue.length : 0;
 
     return 'Eres Joule, el copiloto de IA de SAP, integrado en el widget Excel Planning Uploader Pro de SAP Analytics Cloud.\n'
       + 'Ayudas al usuario de planificación a entender y preparar sus datos antes de subirlos al modelo SAC.\n'
@@ -3736,12 +3736,13 @@ class ExcelUploaderPro extends HTMLElement {
         { icon: '✅', title: 'Optimización localStorage audit', desc: 'v3.11.11: snapshots completos solo en las 5 últimas cargas; registros anteriores conservan solo metadatos. Resuelto QuotaExceededError en ficheros grandes.' },
         { icon: '✅', title: 'Barra de acciones rápidas en la cabecera', desc: 'v3.12.x: botones 🔄 Refresh, 🚀 Sync to SAC y 📢 Publish siempre visibles en la barra superior, sin necesidad de navegar a ninguna pestaña.' },
         { icon: '✅', title: 'Navegación por teclado en selector de modelos', desc: 'v3.12.1: corregido shadow.activeElement (antes document.activeElement devolvía el host), ↑↓ y Enter funcionan correctamente dentro del shadow DOM.' },
+        { icon: '✅', title: 'Append seguro sin existingDataInfo', desc: 'v3.13.0: banner ámbar de advertencia en el modal de confirmación cuando se usa modo Append sin haber recibido existingDataInfo del modelo SAC.' },
+        { icon: '✅', title: 'Persistencia de configuración por historia SAC', desc: 'v3.13.0: claves de localStorage con namespace story:{storyId}:{key} para que cada historia tenga su propia configuración. Migración automática de claves legacy.' },
+        { icon: '✅', title: 'Joule AI Copilot', desc: 'v3.13.0: 5ª pestaña con asistente de IA basado en SAP BTP AI Core (Anthropic Claude). Analiza el fichero cargado, explica errores de validación y recomienda columnas.' },
       ]},
       { quarter: 'Q1 2027', status: 'next', color: '#0064D9', items: [
         { icon: '🔀', title: 'Disparar DataAction automáticamente tras carga', desc: 'Llamar a Table_1.getDataSource().triggerDataAction("DataAction_1") desde onDataReady para ejecutar distribuciones o cálculos derivados sin acción manual en la historia SAC.' },
         { icon: '🔎', title: 'Delta automático', desc: 'Detectar qué filas cambiaron respecto a la última carga y subir solo el delta, reduciendo el volumen enviado a DIS y el tiempo de carga.' },
-        { icon: '📌', title: 'Append sin existingDataInfo — modo seguro', desc: 'Cuando existingDataInfo no está disponible (no se llama a setExistingDataInfo), mostrar advertencia y ofrecer modo "solo nuevas filas" para evitar pérdidas silenciosas de datos existentes.' },
-        { icon: '💾', title: 'Persistencia de configuración por historia', desc: 'Guardar modelo, columnas requeridas y estrategia de carga en localStorage vinculado al ID de historia SAC para no reconfigurar en cada sesión.' },
       ]},
       { quarter: 'Q2 2027', status: 'planned', color: '#E76500', items: [
         { icon: '🗺️', title: 'Galería de plantillas de mapeo', desc: 'Perfiles predefinidos de mapeo de columnas para los modelos SAC más comunes (CAPEX, OPEX, Headcount). Cargar en un clic desde el wizard.' },

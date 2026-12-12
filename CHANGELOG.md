@@ -5,6 +5,17 @@ Format: **[version] — date — summary**
 
 ---
 
+## [3.13.1] — 2026-12-12
+
+### Bug fix · Joule AI — 3 errores en _jouBuildContext
+
+- **`this._requiredCols`** → `this._requiredColumns`: el nombre del campo de instancia es `_requiredColumns` (con la s); `_requiredCols` era `undefined` y el contexto de Joule mostraba siempre "(ninguna)" en columnas requeridas.
+- **`this._fileQueue`** → `this._filesQueue`: el campo de instancia es `_filesQueue` (con 's'); `_fileQueue` era `undefined` y el contador de ficheros era siempre 0 en el contexto.
+- **`this._computeStats`** → `this._validateRows()`: `_computeStats` no existe como método; el método correcto que calcula `{blockingRows, preventiveRows, checkRows}` es `_validateRows()`. El contexto enviado a Joule ahora incluye el resumen de validación real.
+- Roadmap actualizado: las 3 features de v3.13.0 (Append seguro, Persistencia por historia, Joule AI) marcadas como ✅ en Q4 2026. Los 2 items pendientes (DataAction automático, Delta automático) permanecen en Q1 2027.
+
+---
+
 ## [3.13.0] — 2026-12-03
 
 ### Feature release · Persistencia por historia + Append seguro + Joule AI
