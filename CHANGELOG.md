@@ -5,6 +5,28 @@ Format: **[version] — date — summary**
 
 ---
 
+## [3.15.0] — 2026-12-13
+
+### Feature release · Joule en la cabecera + Gemini 2.0 Flash gratuito
+
+#### 🤖 Google Gemini 2.0 Flash — cero configuración compleja
+- Joule migra de **SAP BTP AI Core** (5 propiedades OAuth2) a **Google Gemini 2.0 Flash** — solo requiere la propiedad `aiGeminiKey` con una API key gratuita de [Google AI Studio](https://aistudio.google.com) (1500 req/día, 15 RPM gratis).
+- Eliminada la capa de autenticación OAuth2 (`_aiGetToken`); el widget llama directamente a `generativelanguage.googleapis.com`.
+- Eliminadas del manifest las propiedades `aiTokenUrl`, `aiClientId`, `aiClientSecret`, `aiDeploymentUrl`, `aiResourceGroup`.
+
+#### 🎨 Botón Joule en la cabecera del widget
+- El botón Joule ahora vive en la **cabecera oscura** del widget, junto a los botones "What's New" y "Help", con el logo SAP sun-rays en azul SAP.
+- El botón cambia de estilo (highlight + borde azul) cuando el panel está abierto. Muestra "pensando…" durante las llamadas IA.
+- Eliminado el FAB flotante `position:absolute` de la esquina inferior derecha.
+
+#### 🔧 Adaptaciones internas a la API Gemini
+- Formato de mensajes: `{role, parts:[{text}|{functionCall}|{functionResponse}]}` en vez del formato Anthropic.
+- Tool definitions: `parameters` en vez de `input_schema`; envueltas en `function_declarations`.
+- Herramientas `run_validation` y `apply_autofixes` incluyen parámetro `dummy` (Gemini no admite `properties: {}`).
+- Texto del panel: "Powered by Gemini".
+
+---
+
 ## [3.14.0] — 2026-12-13
 
 ### Feature release · Joule AI — panel flotante activo con Anthropic tool use

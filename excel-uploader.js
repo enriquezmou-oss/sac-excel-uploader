@@ -1,14 +1,24 @@
 /**
  * ExcelUploaderPro — SAP Analytics Cloud Custom Widget
- * Version: 3.14.0
+ * Version: 3.15.0
  * Requires: SheetJS (loaded via CDN automatically if not present)
  * Tag:      <custom-excel-uploader-pro>
  */
 if (typeof ExcelUploaderPro === 'undefined') {
 
-const _EPM_VERSION = '3.14.0';
+const _EPM_VERSION = '3.15.0';
 
 const _EPM_CHANGELOG = [
+  { v: '3.15.0', date: '2026-12-13', title: 'Joule: botón en header + Gemini 2.0 Flash gratuito (1 sola API key)',
+    items: [
+      'Joule migra de SAP BTP AI Core (5 propiedades OAuth2) a Google Gemini 2.0 Flash — solo requiere una API key gratuita de Google AI Studio (aiGeminiKey).',
+      'Botón Joule en la cabecera del widget con el logo SAP sun-rays, estilo consistente con los otros botones del header. El FAB flotante de la esquina inferior derecha ha sido eliminado.',
+      'El panel deslizante de Joule sigue funcionando igual (overlay desde la derecha, 360px).',
+      'Formato de mensajes actualizado al formato nativo de Gemini: {role, parts:[{text}|{functionCall}|{functionResponse}]}.',
+      'Tool use adaptado a Gemini: input_schema → parameters; function_declarations wrapper; funcCall/functionResponse en vez de tool_use/tool_result.',
+      'Herramientas run_validation y apply_autofixes ahora usan un parámetro dummy (Gemini no admite properties: {} vacío).',
+      'Eliminada la capa de autenticación OAuth2 (_aiGetToken); eliminadas las 5 propiedades SAP BTP del manifest.',
+    ] },
   { v: '3.14.0', date: '2026-12-13', title: 'Joule AI — panel flotante activo con tool use (Anthropic)',
     items: [
       'Joule deja de ser una 5ª pestaña y se convierte en un panel deslizante desde la derecha, disponible en todas las pestañas del widget.',
@@ -419,14 +429,10 @@ class ExcelUploaderPro extends HTMLElement {
     this._reloadCancelHandler = null;
     this._existingDataInfo    = null; // set by SAC story script via existingDataInfo property
     // Joule AI
-    this._aiTokenUrl      = '';
-    this._aiClientId      = '';
-    this._aiClientSecret  = '';
-    this._aiDeploymentUrl = '';
-    this._aiResourceGroup = 'default';
-    this._jouMessages     = []; // [{role:'user'|'assistant', content:'...'}]
-    this._jouLoading      = false;
-    this._jouInputDraft   = '';
+    this._aiGeminiKey   = '';
+    this._jouMessages   = []; // [{role:'user'|'model', parts:[{text}|{functionCall}|{functionResponse}]}]
+    this._jouLoading    = false;
+    this._jouInputDraft = '';
     this._jouPanelOpen    = false;
     this._jouLastActions  = []; // [{name, input, result}] cleared on each new send
     this._ensureXLSX();
@@ -520,17 +526,9 @@ class ExcelUploaderPro extends HTMLElement {
   // SAC story script bridge — callable from Application Builder via webcomponent.json "methods"
   setExistingDataInfo(dataJson) { this.existingDataInfo = dataJson; }
 
-  // ── Joule AI Core properties (configure in SAC Builder — never stored locally) ──
-  get aiTokenUrl()      { return this._aiTokenUrl; }
-  set aiTokenUrl(val)   { this._aiTokenUrl = String(val || '').trim(); }
-  get aiClientId()      { return this._aiClientId; }
-  set aiClientId(val)   { this._aiClientId = String(val || '').trim(); }
-  get aiClientSecret()  { return this._aiClientSecret; }
-  set aiClientSecret(val) { this._aiClientSecret = String(val || ''); }
-  get aiDeploymentUrl() { return this._aiDeploymentUrl; }
-  set aiDeploymentUrl(val) { this._aiDeploymentUrl = String(val || '').trim().replace(/\/+$/, ''); }
-  get aiResourceGroup() { return this._aiResourceGroup; }
-  set aiResourceGroup(val) { this._aiResourceGroup = String(val || 'default').trim() || 'default'; }
+  // ── Joule AI — Google Gemini (configure in SAC Builder) ──
+  get aiGeminiKey()      { return this._aiGeminiKey; }
+  set aiGeminiKey(val)   { this._aiGeminiKey = String(val || '').trim(); }
 
   _storyId() {
     try { const m = window.location.href.match(/#\/story\/[^/]*\/([^?&#/]+)/); return m ? m[1] : null; } catch (_) { return null; }
@@ -2984,19 +2982,18 @@ class ExcelUploaderPro extends HTMLElement {
   // ── Joule AI methods ──────────────────────────────────────────────────────────
 
   _aiIsConfigured() {
-    return !!(this._aiDeploymentUrl && this._aiClientId && this._aiClientSecret && this._aiTokenUrl);
+    return !!(this._aiGeminiKey);
   }
 
   _jouTools() {
     const reqCols  = (this._requiredColumns || []);
     const fileCols = this._rows && this._rows.length > 0 ? Object.keys(this._rows[0]).filter(k => !k.startsWith('_')) : [];
-    const allCols  = fileCols.length > 0 ? fileCols : (reqCols.length > 0 ? reqCols : ['ID']);
-    const colEnum  = allCols;
+    const colEnum  = fileCols.length > 0 ? fileCols : (reqCols.length > 0 ? reqCols : ['ID']);
     return [
       {
         name: 'navigate_to_tab',
         description: 'Navega a una pestaña del widget. Úsala cuando el usuario quiera ir a una sección específica.',
-        input_schema: {
+        parameters: {
           type: 'object',
           properties: {
             tab: { type: 'string', enum: ['uploaderTab', 'rulesTab', 'transformTab', 'monitorTab'],
@@ -3008,7 +3005,7 @@ class ExcelUploaderPro extends HTMLElement {
       {
         name: 'add_validation_rule',
         description: 'Añade una nueva regla de validación al widget. Úsala cuando el usuario pida validar, comprobar o restringir los valores de una columna.',
-        input_schema: {
+        parameters: {
           type: 'object',
           properties: {
             severity:  { type: 'string', enum: ['BLOCKING', 'PREVENTIVE', 'CHECK', 'INFO'],
@@ -3028,7 +3025,7 @@ class ExcelUploaderPro extends HTMLElement {
       {
         name: 'delete_validation_rule',
         description: 'Elimina una regla de validación existente por su ID.',
-        input_schema: {
+        parameters: {
           type: 'object',
           properties: {
             ruleId: { type: 'string', description: 'ID de la regla (p.ej. RULE-1, RULE-A3F2)' }
@@ -3039,7 +3036,7 @@ class ExcelUploaderPro extends HTMLElement {
       {
         name: 'set_required_columns',
         description: 'Establece las columnas obligatorias del modelo SAC. Reemplaza la lista completa.',
-        input_schema: {
+        parameters: {
           type: 'object',
           properties: {
             columns: { type: 'array', items: { type: 'string' }, description: 'Lista exacta de columnas obligatorias' }
@@ -3050,7 +3047,7 @@ class ExcelUploaderPro extends HTMLElement {
       {
         name: 'set_import_method',
         description: 'Cambia el método de importación de datos al modelo SAC.',
-        input_schema: {
+        parameters: {
           type: 'object',
           properties: {
             method: { type: 'string', enum: ['replace', 'update', 'append'],
@@ -3062,10 +3059,10 @@ class ExcelUploaderPro extends HTMLElement {
       {
         name: 'set_target_version',
         description: 'Establece la versión SAC objetivo de la carga (p.ej. Actual, Budget_2027).',
-        input_schema: {
+        parameters: {
           type: 'object',
           properties: {
-            version: { type: 'string' }
+            version: { type: 'string', description: 'Nombre de la versión SAC' }
           },
           required: ['version']
         }
@@ -3073,10 +3070,10 @@ class ExcelUploaderPro extends HTMLElement {
       {
         name: 'set_target_date',
         description: 'Establece el periodo/fecha objetivo de la carga (p.ej. 202701, 2027-01).',
-        input_schema: {
+        parameters: {
           type: 'object',
           properties: {
-            date: { type: 'string' }
+            date: { type: 'string', description: 'Periodo en formato YYYYMM o YYYY-MM' }
           },
           required: ['date']
         }
@@ -3084,17 +3081,17 @@ class ExcelUploaderPro extends HTMLElement {
       {
         name: 'run_validation',
         description: 'Ejecuta la validación sobre los datos cargados actualmente y devuelve el resumen de errores.',
-        input_schema: { type: 'object', properties: {}, required: [] }
+        parameters: { type: 'object', properties: { dummy: { type: 'string', description: 'ignorar' } } }
       },
       {
         name: 'apply_autofixes',
         description: 'Aplica todas las correcciones automáticas disponibles (autoFix) en las reglas activas.',
-        input_schema: { type: 'object', properties: {}, required: [] }
+        parameters: { type: 'object', properties: { dummy: { type: 'string', description: 'ignorar' } } }
       },
       {
         name: 'add_conversion_rule',
         description: 'Añade una regla de conversión de valores para una columna (tabla origen→destino). Útil para normalizar códigos de empresa, centros de coste, etc.',
-        input_schema: {
+        parameters: {
           type: 'object',
           properties: {
             column:  { type: 'string', description: 'Columna a la que se aplica la conversión' },
@@ -3208,26 +3205,77 @@ class ExcelUploaderPro extends HTMLElement {
     }
   }
 
-  async _aiGetToken() {
-    const now = Date.now();
-    const cached = sessionStorage.getItem('jou_ai_token');
-    const exp    = Number(sessionStorage.getItem('jou_ai_token_exp') || 0);
-    if (cached && exp > now + 60000) return cached;
+  async _jouSend(message) {
+    if (!message || this._jouLoading) return;
+    this._jouMessages.push({ role: 'user', parts: [{ text: message }] });
+    this._jouLastActions = [];
+    this._jouLoading = true;
+    this._render();
 
-    const creds = btoa(this._aiClientId + ':' + this._aiClientSecret);
-    const r = await fetch(this._aiTokenUrl, {
-      method: 'POST',
-      headers: { 'Authorization': 'Basic ' + creds, 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: 'grant_type=client_credentials'
-    });
-    if (!r.ok) throw new Error('Joule token fetch failed: HTTP ' + r.status);
-    const data = await r.json();
-    const token = data.access_token;
-    const expMs = now + (Number(data.expires_in || 3600) * 1000);
-    sessionStorage.setItem('jou_ai_token', token);
-    sessionStorage.setItem('jou_ai_token_exp', String(expMs));
-    return token;
+    const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' + this._aiGeminiKey;
+
+    const doPost = async (messages) => {
+      const resp = await fetch(GEMINI_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: this._jouBuildContext() }] },
+          contents: messages,
+          tools: [{ function_declarations: this._jouTools() }],
+          generationConfig: { maxOutputTokens: 1500 }
+        })
+      });
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => '');
+        throw new Error('HTTP ' + resp.status + (errBody ? ': ' + errBody.slice(0, 300) : ''));
+      }
+      return resp.json();
+    };
+
+    try {
+      let data = await doPost(this._jouMessages);
+      const candidate = data.candidates && data.candidates[0];
+      if (!candidate) throw new Error('Sin respuesta del modelo');
+
+      const parts = (candidate.content && candidate.content.parts) || [];
+      const funcCalls = parts.filter(function(p) { return p.functionCall; });
+
+      if (funcCalls.length > 0) {
+        // Add model turn (with function call parts) to history
+        this._jouMessages.push({ role: 'model', parts: parts });
+
+        const toolResults = [];
+        for (var i = 0; i < funcCalls.length; i++) {
+          var fc = funcCalls[i].functionCall;
+          var result = await this._jouExecuteTool(fc.name, fc.args || {});
+          this._jouLastActions.push({ name: fc.name, input: fc.args || {}, result });
+          toolResults.push({ functionResponse: { name: fc.name, response: result } });
+        }
+
+        // Re-render widget so the user sees the effect of the actions immediately
+        this._render();
+
+        // Add function results turn and get final text response
+        this._jouMessages.push({ role: 'user', parts: toolResults });
+        data = await doPost(this._jouMessages);
+
+        const finalParts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+        this._jouMessages.push({ role: 'model', parts: finalParts });
+      } else {
+        this._jouMessages.push({ role: 'model', parts: parts });
+      }
+    } catch (e) {
+      this._jouMessages.push({ role: 'model', parts: [{ text: '⚠️ Error al contactar con Joule: ' + e.message }] });
+    }
+
+    this._jouLoading = false;
+    this._render();
+    setTimeout(() => {
+      const area = this._shadow && this._shadow.getElementById('jouMsgs');
+      if (area) area.scrollTop = area.scrollHeight;
+    }, 50);
   }
+
 
   _jouBuildContext() {
     const rows      = this._rows || [];
@@ -3283,77 +3331,6 @@ class ExcelUploaderPro extends HTMLElement {
       + (sample.length > 0 ? '\n## Muestra de datos (primeras ' + sample.length + ' filas)\n' + JSON.stringify(sample, null, 2) + '\n' : '');
   }
 
-  async _jouSend(message) {
-    if (!message || this._jouLoading) return;
-    this._jouMessages.push({ role: 'user', content: message });
-    this._jouLastActions = [];
-    this._jouLoading = true;
-    this._render();
-
-    const doPost = async (token, messages) => {
-      const resp = await fetch(this._aiDeploymentUrl, {
-        method: 'POST',
-        headers: {
-          'Authorization': 'Bearer ' + token,
-          'Content-Type': 'application/json',
-          'AI-Resource-Group': this._aiResourceGroup
-        },
-        body: JSON.stringify({
-          anthropic_version: 'bedrock-2023-05-31',
-          max_tokens: 1024,
-          system: this._jouBuildContext(),
-          messages: messages,
-          tools: this._jouTools()
-        })
-      });
-      if (!resp.ok) {
-        const errBody = await resp.text().catch(() => '');
-        throw new Error('HTTP ' + resp.status + (errBody ? ': ' + errBody.slice(0, 200) : ''));
-      }
-      return resp.json();
-    };
-
-    try {
-      const token = await this._aiGetToken();
-      let data = await doPost(token, this._jouMessages);
-
-      // Handle tool_use — Anthropic may call tools before giving a text answer
-      if (data.stop_reason === 'tool_use') {
-        // Add the assistant turn (which contains tool_use blocks) to history
-        this._jouMessages.push({ role: 'assistant', content: data.content });
-
-        const toolResults = [];
-        for (let i = 0; i < data.content.length; i++) {
-          const block = data.content[i];
-          if (block.type !== 'tool_use') continue;
-          const result = await this._jouExecuteTool(block.name, block.input || {});
-          this._jouLastActions.push({ name: block.name, input: block.input || {}, result });
-          toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(result) });
-        }
-
-        // Re-render widget now so the user sees the effect of the actions
-        this._render();
-
-        // Add tool results turn and get final text response
-        this._jouMessages.push({ role: 'user', content: toolResults });
-        data = await doPost(token, this._jouMessages);
-      }
-
-      const textBlock = data.content && data.content.find(function(c) { return c.type === 'text'; });
-      const answer = textBlock ? textBlock.text : '(sin respuesta)';
-      this._jouMessages.push({ role: 'assistant', content: answer });
-    } catch (e) {
-      this._jouMessages.push({ role: 'assistant', content: '⚠️ Error al contactar con Joule: ' + e.message });
-    }
-
-    this._jouLoading = false;
-    this._render();
-    setTimeout(() => {
-      const area = this._shadow && this._shadow.getElementById('jouMsgs');
-      if (area) area.scrollTop = area.scrollHeight;
-    }, 50);
-  }
-
 
   _jouRenderMarkdown(raw) {
     // Escape HTML first, then apply safe markdown transforms
@@ -3396,16 +3373,19 @@ class ExcelUploaderPro extends HTMLElement {
     };
     const chips = msgs.length === 0 ? (chipsByTab[this._activeTab] || chipsByTab.uploaderTab) : [];
 
-    // Build message bubble HTML — assistant messages include action cards for _jouLastActions
+    // Build message bubble HTML — Gemini format: {role, parts:[{text}|{functionCall}|{functionResponse}]}
     const msgHtml = msgs.map((m, idx) => {
-      const isUser = m.role === 'user';
-      // Skip content arrays (tool_use / tool_result turns in the AI history — not shown in chat)
-      if (Array.isArray(m.content)) return '';
-      const content = isUser ? this._esc(String(m.content)) : this._jouRenderMarkdown(String(m.content));
+      const isUser  = m.role === 'user';
+      const isModel = m.role === 'model';
+      // Extract text parts; skip turns that are purely function calls or function responses
+      const textParts = (m.parts || []).filter(function(p) { return p.text; });
+      if (textParts.length === 0) return '';
+      const rawText = textParts[0].text;
+      const content = isUser ? this._esc(rawText) : this._jouRenderMarkdown(rawText);
 
-      // For the last assistant message, prepend action cards
+      // For the last model message, prepend action cards
       let actionCardsHtml = '';
-      if (!isUser && idx === msgs.length - 1 && this._jouLastActions.length > 0) {
+      if (isModel && idx === msgs.length - 1 && this._jouLastActions.length > 0) {
         actionCardsHtml = this._jouLastActions.map(a => {
           const icon = a.result.ok ? '✅' : '⚠️';
           const bg   = a.result.ok ? '#F0FFF4' : '#FFF8E1';
@@ -3441,13 +3421,11 @@ class ExcelUploaderPro extends HTMLElement {
 
     const notConfigBanner = !configured
       ? '<div style="margin:16px;padding:16px 20px;background:#EEF5FE;border:1px solid #A8C8F5;border-radius:8px;text-align:center;color:#1D2D3E;font-size:12px;line-height:1.7;">'
-        + '<div style="font-size:26px;margin-bottom:6px;">🔌</div>'
+        + '<div style="font-size:26px;margin-bottom:6px;">🔑</div>'
         + '<b>Joule no está configurado.</b><br>'
-        + 'En el <b>SAC Builder</b> (panel derecho) configura:<br>'
-        + '<code style="background:#D6E8FB;padding:2px 6px;border-radius:3px;font-size:11px;">aiTokenUrl</code> &nbsp;'
-        + '<code style="background:#D6E8FB;padding:2px 6px;border-radius:3px;font-size:11px;">aiClientId</code> &nbsp;'
-        + '<code style="background:#D6E8FB;padding:2px 6px;border-radius:3px;font-size:11px;">aiClientSecret</code><br>'
-        + '<code style="background:#D6E8FB;padding:2px 6px;border-radius:3px;font-size:11px;">aiDeploymentUrl</code>'
+        + 'En el <b>SAC Builder</b> (panel derecho) añade tu<br>clave de Google AI Studio:<br><br>'
+        + '<code style="background:#D6E8FB;padding:3px 8px;border-radius:3px;font-size:11px;">aiGeminiKey</code><br><br>'
+        + '<span style="font-size:10px;color:#556B82;">Gratuito en <a href="https://aistudio.google.com" target="_blank" style="color:#0057B8;">aistudio.google.com</a></span>'
         + '</div>'
       : '';
 
@@ -3469,7 +3447,7 @@ class ExcelUploaderPro extends HTMLElement {
       +   '<svg width="30" height="30" viewBox="0 0 34 34" xmlns="http://www.w3.org/2000/svg"><circle cx="17" cy="17" r="17" fill="#0057B8"/>' + svgRays + '<circle cx="17" cy="17" r="4.5" fill="#fff"/></svg>'
       +   '<div style="flex:1;min-width:0;">'
       +     '<div style="font-weight:800;font-size:14px;color:#1D2D3E;letter-spacing:.2px;">Joule</div>'
-      +     '<div style="font-size:10px;color:#8B9BAC;margin-top:1px;">Pestaña: ' + stageLabel + ' &nbsp;·&nbsp; <span style="color:#0057B8;">Powered by Claude</span></div>'
+      +     '<div style="font-size:10px;color:#8B9BAC;margin-top:1px;">Pestaña: ' + stageLabel + ' &nbsp;·&nbsp; <span style="color:#0057B8;">Powered by Gemini</span></div>'
       +   '</div>'
       +   '<button id="jouClearBtn" title="Nueva conversación" style="background:none;border:1px solid #D1D7DD;border-radius:14px;padding:3px 10px;font-size:11px;color:#556B82;cursor:pointer;font-family:inherit;flex-shrink:0;">↺ Nueva</button>'
       +   '<button id="jouCloseBtn" title="Cerrar Joule" style="background:none;border:none;font-size:18px;color:#8B9BAC;cursor:pointer;padding:2px 6px;line-height:1;font-family:inherit;">✕</button>'
@@ -4806,6 +4784,10 @@ class ExcelUploaderPro extends HTMLElement {
           </div>
           <div style="display:flex;align-items:center;gap:12px;">
             <a href="https://help.sap.com/docs/SAP_ANALYTICS_CLOUD" target="_blank" rel="noopener" class="sap-badge-env" style="text-decoration:none;" title="SAP Analytics Cloud — Help Portal">☁️ SAP Analytics Cloud</a>
+            <button id="jouFab" type="button" title="Joule AI Copilot — Asistente IA" style="display:inline-flex;align-items:center;gap:7px;background:${this._jouPanelOpen ? 'rgba(0,112,242,0.22)' : 'rgba(255,255,255,0.08)'};border:1px solid ${this._jouPanelOpen ? '#74BAFF' : 'rgba(255,255,255,0.18)'};border-radius:20px;padding:5px 12px 5px 7px;cursor:pointer;color:#FFFFFF;font-size:12px;font-weight:700;font-family:inherit;transition:all .18s;white-space:nowrap;">
+              <svg width="20" height="20" viewBox="0 0 34 34" xmlns="http://www.w3.org/2000/svg"><circle cx="17" cy="17" r="17" fill="#0057B8"/>${[0,45,90,135,180,225,270,315].map(a=>{const r=13,ri=8.5,rad=a*Math.PI/180,x1=17+ri*Math.cos(rad),y1=17+ri*Math.sin(rad),x2=17+r*Math.cos(rad),y2=17+r*Math.sin(rad);return '<line x1="'+x1.toFixed(1)+'" y1="'+y1.toFixed(1)+'" x2="'+x2.toFixed(1)+'" y2="'+y2.toFixed(1)+'" stroke="#fff" stroke-width="'+(a%90===0?2.5:1.5)+'" stroke-linecap="round"/>';}).join('')}<circle cx="17" cy="17" r="4.5" fill="#fff"/></svg>
+              Joule${this._jouLoading ? ' ·&nbsp;<span style="opacity:.7;font-weight:400;">pensando…</span>' : ''}
+            </button>
             <button class="help-icon-btn" id="toggleChangelogBtn" type="button" title="What's New — version history">
               <span style="background:#107E3E;color:#FFF;width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:900;">★</span>
               <span>What's New</span>
@@ -5333,10 +5315,7 @@ class ExcelUploaderPro extends HTMLElement {
           ${this._renderAuditMonitor()}
         </div>
 
-      <!-- ✨ Joule floating action button -->
-      <button id="jouFab" title="Joule AI Copilot" style="position:absolute;bottom:16px;right:16px;width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#0057B8,#0070F2);color:#fff;border:none;font-size:20px;cursor:pointer;box-shadow:0 4px 16px rgba(0,112,242,0.4);z-index:100;display:flex;align-items:center;justify-content:center;transition:transform .2s,box-shadow .2s;font-family:inherit;" onmouseover="this.style.transform='scale(1.1)';this.style.boxShadow='0 6px 20px rgba(0,112,242,0.5)'" onmouseout="this.style.transform='scale(1)';this.style.boxShadow='0 4px 16px rgba(0,112,242,0.4)'">${this._jouPanelOpen ? '✕' : '✨'}</button>
-
-      <!-- ✨ Joule slide panel -->
+      <!-- Joule slide panel (triggered from header button) -->
       <div id="jouPanel" style="position:absolute;top:0;right:0;width:360px;height:100%;background:#fff;border-left:1px solid #E8ECF0;box-shadow:-4px 0 24px rgba(0,0,0,.12);transform:${this._jouPanelOpen ? 'translateX(0)' : 'translateX(100%)'};transition:transform .28s cubic-bezier(.4,0,.2,1);z-index:99;display:flex;flex-direction:column;overflow:hidden;">
         ${this._renderJoulePanel()}
       </div>
