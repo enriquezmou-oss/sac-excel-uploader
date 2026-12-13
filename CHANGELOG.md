@@ -5,6 +5,31 @@ Format: **[version] — date — summary**
 
 ---
 
+## [3.14.0] — 2026-12-13
+
+### Feature release · Joule AI — panel flotante activo con Anthropic tool use
+
+#### ✨ Joule como asistente activo omnipresente
+- Joule deja de ser una 5ª pestaña y se convierte en un **panel deslizante desde la derecha**, disponible en todas las pestañas del widget sin interrumpir el flujo de trabajo.
+- Nuevo **botón flotante ✨** (`position: absolute; bottom-right` del `main-card`, `z-index: 100`) que abre/cierra el panel desde cualquier pestaña.
+- El panel es **overlay** sobre el contenido (`z-index: 99`); el widget sigue siendo funcional con el panel abierto.
+
+#### 🛠️ Anthropic tool use — Joule que actúa
+- **`_jouTools()`**: 10 herramientas definidas para la API Anthropic: `navigate_to_tab`, `add_validation_rule`, `delete_validation_rule`, `set_required_columns`, `set_import_method`, `set_target_version`, `set_target_date`, `run_validation`, `apply_autofixes`, `add_conversion_rule`.
+- **`_jouExecuteTool(name, input)`**: ejecutor de acciones sobre el estado del widget; devuelve `{ok, summary}` por herramienta.
+- **`_jouSend()`**: implementa el loop completo de tool use: primera respuesta AI → herramientas → `tool_results` → segunda respuesta con texto final.
+- **Action confirmation cards**: tras cada acción, el último mensaje muestra tarjetas verdes (éxito) o ámbar (error) con el resumen.
+
+#### 🔧 Chips contextuales por pestaña
+- Cada pestaña muestra sugerencias de acciones rápidas cuando no hay mensajes: Wizard de carga, Reglas de validación, Transformaciones, Monitor de auditoría.
+
+#### 🐛 Bugs críticos corregidos
+- `_jouBuildContext()` usaba el valor de retorno de `_validateRows()` (que es `undefined`) para leer `.blockingRows` → `TypeError` en cada envío. Ahora usa `_getAlertStats()` correctamente.
+- `_jouExecuteTool()` case `run_validation` tenía el mismo bug. Corregido.
+- `_jouTools()` ahora usa columnas reales del fichero cargado (`this._rows`) como sugerencia al modelo en vez de solo las requeridas.
+
+---
+
 ## [3.13.1] — 2026-12-12
 
 ### Bug fix · Joule AI — 3 errores en _jouBuildContext
