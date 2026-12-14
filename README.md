@@ -1,6 +1,6 @@
 # Excel Planning Uploader Pro — SAP Analytics Cloud Custom Widget
 
-> Enterprise-grade Web Component for SAP Analytics Cloud (SAC) **v3.15.0** — Multi-sheet Excel/CSV/TXT consolidation, configurable validation semaphores, Assisted Code Auto-Fix, Full load engine with Replace/Update/Append modes, **direct DIS write-back to SAC planning models**, persistent quick-action bar, drill-down Audit Monitor with multi-format exports, **Joule AI Copilot (Gemini 2.0 Flash, panel en header)**, and SAP Fiori Horizon UX.
+> Enterprise-grade Web Component for SAP Analytics Cloud (SAC) **v3.15.1** — Multi-sheet Excel/CSV/TXT consolidation, configurable validation semaphores, Assisted Code Auto-Fix, Full load engine with Replace/Update/Append modes, **direct DIS write-back to SAC planning models**, persistent quick-action bar, drill-down Audit Monitor with multi-format exports, **Joule AI Copilot (Gemini 2.0 Flash, panel en header)**, and SAP Fiori Horizon UX.
 
 **Vendor:** Jose Enriquez SixSevenGroup
 
@@ -192,6 +192,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 
 | Version | Date | Summary |
 |---------|------|---------|
+| **3.15.1** | 2026-12-14 | Joule patch: apply_autofixes stats reales, history trimming (20 msgs), chips siempre visibles, roadmap corregido |
 | **3.15.0** | 2026-12-13 | Joule: botón en cabecera + Gemini 2.0 Flash gratuito (1 API key), eliminado SAP BTP AI Core |
 | **3.14.0** | 2026-12-13 | Joule como panel flotante activo: tool use Anthropic, 10 herramientas, action cards, chips contextuales por pestaña, 2 bugs críticos corregidos |
 | **3.13.1** | 2026-12-12 | Bug fix: 3 errores en _jouBuildContext — _requiredCols→_requiredColumns, _fileQueue→_filesQueue, _computeStats→_validateRows(); roadmap actualizado |

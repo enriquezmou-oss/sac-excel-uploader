@@ -1,6 +1,6 @@
 /**
  * ExcelUploaderPro — SAP Analytics Cloud Custom Widget
- * Version: 3.15.0
+ * Version: 3.15.1
  * Requires: SheetJS (loaded via CDN automatically if not present)
  * Tag:      <custom-excel-uploader-pro>
  */
@@ -9,6 +9,13 @@ if (typeof ExcelUploaderPro === 'undefined') {
 const _EPM_VERSION = '3.15.0';
 
 const _EPM_CHANGELOG = [
+  { v: '3.15.1', date: '2026-12-14', title: 'Joule: 3 mejoras de calidad (autofixes stats, history trim, chips)',
+    items: [
+      'apply_autofixes ahora reporta cuántas celdas corrigió realmente (fixableCells antes/después); antes devolvía siempre "Auto-correcciones aplicadas." sin datos.',
+      'History trimming: _jouSend() envía a Gemini como máximo los últimos 20 mensajes para prevenir token overflow en conversaciones largas. El historial completo sigue visible en el panel.',
+      'Chips contextuales siempre visibles en la barra inferior del panel (antes desaparecían tras el primer mensaje).',
+      'Roadmap entry de Joule en Q4 2026 actualizado a v3.14.0–v3.15.0 con mención a Gemini y botón en header.',
+    ] },
   { v: '3.15.0', date: '2026-12-13', title: 'Joule: botón en header + Gemini 2.0 Flash gratuito (1 sola API key)',
     items: [
       'Joule migra de SAP BTP AI Core (5 propiedades OAuth2) a Google Gemini 2.0 Flash — solo requiere una API key gratuita de Google AI Studio (aiGeminiKey).',
@@ -3181,8 +3188,11 @@ class ExcelUploaderPro extends HTMLElement {
         }
 
         case 'apply_autofixes': {
+          const beforeFix = this._getAlertStats().fixableCells || 0;
           this._applyAllAutoFixes();
-          return { ok: true, summary: 'Auto-correcciones aplicadas.' };
+          const afterFix = this._getAlertStats().fixableCells || 0;
+          const fixed = beforeFix - afterFix;
+          return { ok: true, summary: fixed > 0 ? fixed + ' celda(s) corregida(s) automáticamente.' : 'No había celdas con auto-corrección pendiente.' };
         }
 
         case 'add_conversion_rule': {
@@ -3213,6 +3223,8 @@ class ExcelUploaderPro extends HTMLElement {
     this._render();
 
     const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' + this._aiGeminiKey;
+    const MAX_HISTORY = 20;
+    const getApiMessages = () => this._jouMessages.length > MAX_HISTORY ? this._jouMessages.slice(-MAX_HISTORY) : this._jouMessages;
 
     const doPost = async (messages) => {
       const resp = await fetch(GEMINI_URL, {
@@ -3233,7 +3245,7 @@ class ExcelUploaderPro extends HTMLElement {
     };
 
     try {
-      let data = await doPost(this._jouMessages);
+      let data = await doPost(getApiMessages());
       const candidate = data.candidates && data.candidates[0];
       if (!candidate) throw new Error('Sin respuesta del modelo');
 
@@ -3257,7 +3269,7 @@ class ExcelUploaderPro extends HTMLElement {
 
         // Add function results turn and get final text response
         this._jouMessages.push({ role: 'user', parts: toolResults });
-        data = await doPost(this._jouMessages);
+        data = await doPost(getApiMessages());
 
         const finalParts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
         this._jouMessages.push({ role: 'model', parts: finalParts });
@@ -3371,7 +3383,7 @@ class ExcelUploaderPro extends HTMLElement {
         { icon: '📋', label: 'Explica el historial', prompt: 'Explica qué información contiene el historial de auditoría y cómo interpretarlo.' }
       ]
     };
-    const chips = msgs.length === 0 ? (chipsByTab[this._activeTab] || chipsByTab.uploaderTab) : [];
+    const chips = chipsByTab[this._activeTab] || chipsByTab.uploaderTab;
 
     // Build message bubble HTML — Gemini format: {role, parts:[{text}|{functionCall}|{functionResponse}]}
     const msgHtml = msgs.map((m, idx) => {
@@ -4052,7 +4064,7 @@ class ExcelUploaderPro extends HTMLElement {
         { icon: '✅', title: 'Navegación por teclado en selector de modelos', desc: 'v3.12.1: corregido shadow.activeElement (antes document.activeElement devolvía el host), ↑↓ y Enter funcionan correctamente dentro del shadow DOM.' },
         { icon: '✅', title: 'Append seguro sin existingDataInfo', desc: 'v3.13.0: banner ámbar de advertencia en el modal de confirmación cuando se usa modo Append sin haber recibido existingDataInfo del modelo SAC.' },
         { icon: '✅', title: 'Persistencia de configuración por historia SAC', desc: 'v3.13.0: claves de localStorage con namespace story:{storyId}:{key} para que cada historia tenga su propia configuración. Migración automática de claves legacy.' },
-        { icon: '✅', title: 'Joule AI Copilot — panel flotante activo', desc: 'v3.14.0: Joule deja de ser una pestaña y se convierte en un panel deslizante siempre accesible (botón ✨). Puede ejecutar acciones: crear reglas, navegar, aplicar autofixes, configurar conversiones y más. Disponible en todas las etapas del proceso.' },
+        { icon: '✅', title: 'Joule AI Copilot — panel flotante activo con Gemini 2.0 Flash', desc: 'v3.14.0–v3.15.0: Joule deja de ser una pestaña y se convierte en un panel deslizante siempre accesible. Botón con logo SAP en la cabecera del widget. Movido a Google Gemini 2.0 Flash gratuito (1 API key de Google AI Studio, sin coste). Ejecuta acciones reales: crear reglas, navegar, validar, aplicar autofixes y más.' },
       ]},
       { quarter: 'Q1 2027', status: 'next', color: '#0064D9', items: [
         { icon: '🔀', title: 'Disparar DataAction automáticamente tras carga', desc: 'Llamar a Table_1.getDataSource().triggerDataAction("DataAction_1") desde onDataReady para ejecutar distribuciones o cálculos derivados sin acción manual en la historia SAC.' },

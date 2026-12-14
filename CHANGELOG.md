@@ -5,6 +5,17 @@ Format: **[version] — date — summary**
 
 ---
 
+## [3.15.1] — 2026-12-14
+
+### Patch · Joule: 3 mejoras de calidad
+
+- **apply_autofixes stats reales** — ahora reporta cuántas celdas corrigió (`fixableCells` antes/después); antes devolvía siempre el mismo mensaje genérico.
+- **History trimming** — `_jouSend()` envía a Gemini como máximo los últimos 20 mensajes para prevenir token overflow en conversaciones largas. El historial completo sigue visible en el panel.
+- **Chips siempre visibles** — los chips contextuales de acción rápida permanecen en la barra inferior del panel en todo momento (antes desaparecían tras el primer mensaje).
+- **Roadmap corregido** — entrada Joule en Q4 2026 actualizada de `v3.14.0` a `v3.14.0–v3.15.0` con mención a Gemini y botón en header.
+
+---
+
 ## [3.15.0] — 2026-12-13
 
 ### Feature release · Joule en la cabecera + Gemini 2.0 Flash gratuito
