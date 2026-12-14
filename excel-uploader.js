@@ -1,14 +1,27 @@
 /**
  * ExcelUploaderPro — SAP Analytics Cloud Custom Widget
- * Version: 3.16.0
+ * Version: 3.17.1
  * Requires: SheetJS (loaded via CDN automatically if not present)
  * Tag:      <custom-excel-uploader-pro>
  */
 if (typeof ExcelUploaderPro === 'undefined') {
 
-const _EPM_VERSION = '3.15.0';
+const _EPM_VERSION = '3.17.1';
 
 const _EPM_CHANGELOG = [
+  { v: '3.17.1', date: '2026-12-15', title: 'Patch: 2 bug fixes — tool orphaning + appendNoData false positive',
+    items: [
+      'Fix: getApiMessages() en _jouSend() ahora descarta mensajes role:"tool" huérfanos al inicio del slice(-20). Un corte de historial a mitad de un par assistant(tool_calls)→tool causaba HTTP 400 permanente en Groq/OpenAI.',
+      'Fix: appendNoData ahora compara con null en vez de !rows?.length. Con existingDataInfo configurado pero rows=[] (modelo SAC vacío para ese filtro) ya no se muestra el banner de advertencia Append sin datos.',
+    ] },
+  { v: '3.17.0', date: '2026-12-14', title: 'Joule: migración a Groq (Llama 3.3 70B) — CORS fix',
+    items: [
+      'Bug crítico: NVIDIA NIM (integrate.api.nvidia.com) no envía cabeceras CORS, bloqueando todas las llamadas desde el navegador SAC.',
+      'Joule migra a Groq (api.groq.com) con el modelo qwen/qwen3.8-27b (Qwen3), que soporta CORS nativo desde el navegador y tool calling completo.',
+      'Groq es completamente gratuito (console.groq.com) y mantiene el mismo formato OpenAI-compatible, sin cambios en la UX.',
+      'Config banner actualizado: muestra instrucciones para obtener clave gratuita en console.groq.com.',
+      'Panel Joule: "Powered by Groq".',
+    ] },
   { v: '3.16.0', date: '2026-12-14', title: 'Joule: migración a NVIDIA NIM (Mistral Large, OpenAI-compatible)',
     items: [
       'Joule migra de Google Gemini a NVIDIA NIM (integrate.api.nvidia.com) usando el modelo mistralai/mistral-large-4-1t-a52b.',
@@ -18,6 +31,7 @@ const _EPM_CHANGELOG = [
       'Config banner actualizado: muestra aiApiKey y enlace a build.nvidia.com.',
       'Panel Joule: "Powered by NVIDIA NIM".',
     ] },
+  { v: '3.15.1', date: '2026-12-14', title: 'Joule patch: apply_autofixes stats reales, history trimming (20 msgs), chips siempre visibles',
     items: [
       'apply_autofixes ahora reporta cuántas celdas corrigió realmente (fixableCells antes/después); antes devolvía siempre "Auto-correcciones aplicadas." sin datos.',
       'History trimming: _jouSend() envía a Gemini como máximo los últimos 20 mensajes para prevenir token overflow en conversaciones largas. El historial completo sigue visible en el panel.',
@@ -541,7 +555,7 @@ class ExcelUploaderPro extends HTMLElement {
   // SAC story script bridge — callable from Application Builder via webcomponent.json "methods"
   setExistingDataInfo(dataJson) { this.existingDataInfo = dataJson; }
 
-  // ── Joule AI — NVIDIA NIM / OpenAI-compatible (configure in SAC Builder) ──
+  // ── Joule AI — Groq / OpenAI-compatible (configure in SAC Builder) ──
   get aiApiKey()      { return this._aiApiKey; }
   set aiApiKey(val)   { this._aiApiKey = String(val || '').trim(); }
 
@@ -1277,7 +1291,7 @@ class ExcelUploaderPro extends HTMLElement {
       const ver        = this._targetVersion || '—';
       const dat        = this._targetDate    || '—';
 
-      const appendNoData = this._importMethod === 'append' && !this._existingDataInfo?.rows?.length;
+      const appendNoData = this._importMethod === 'append' && this._existingDataInfo == null;
       const disNote = isAccumMode
         ? 'Accumulate mode: the widget sums your uploaded increments to the existing SAC values before sending to DIS.\nSAC DIS will store the final accumulated totals shown above.'
         : this._importMethod === 'update'
@@ -3179,23 +3193,25 @@ class ExcelUploaderPro extends HTMLElement {
     this._jouLoading = true;
     this._render();
 
-    const NIM_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
-    const NIM_MODEL = 'mistralai/mistral-large-4-1t-a52b';
+    const GROQ_URL   = 'https://api.groq.com/openai/v1/chat/completions';
+    const GROQ_MODEL = 'qwen/qwen3.8-27b';
     const MAX_HISTORY = 20;
 
     const getApiMessages = () => {
-      const history = this._jouMessages.length > MAX_HISTORY
+      let history = this._jouMessages.length > MAX_HISTORY
         ? this._jouMessages.slice(-MAX_HISTORY)
         : this._jouMessages;
+      // Never start with an orphaned tool message — slice may cut mid tool-pair → HTTP 400
+      while (history.length > 0 && history[0].role === 'tool') history = history.slice(1);
       return [{ role: 'system', content: this._jouBuildContext() }].concat(history);
     };
 
     const doPost = async () => {
-      const resp = await fetch(NIM_URL, {
+      const resp = await fetch(GROQ_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + this._aiApiKey },
         body: JSON.stringify({
-          model: NIM_MODEL,
+          model: GROQ_MODEL,
           messages: getApiMessages(),
           tools: this._jouTools(),
           tool_choice: 'auto',
@@ -3399,9 +3415,9 @@ class ExcelUploaderPro extends HTMLElement {
       ? '<div style="margin:16px;padding:16px 20px;background:#EEF5FE;border:1px solid #A8C8F5;border-radius:8px;text-align:center;color:#1D2D3E;font-size:12px;line-height:1.7;">'
         + '<div style="font-size:26px;margin-bottom:6px;">🔑</div>'
         + '<b>Joule no está configurado.</b><br>'
-        + 'En el <b>SAC Builder</b> (panel derecho) añade tu<br>clave de NVIDIA NIM:<br><br>'
+        + 'En el <b>SAC Builder</b> (panel derecho) añade tu<br>clave de Groq:<br><br>'
         + '<code style="background:#D6E8FB;padding:3px 8px;border-radius:3px;font-size:11px;">aiApiKey</code><br><br>'
-        + '<span style="font-size:10px;color:#556B82;">Obtén tu key gratuita en <a href="https://build.nvidia.com" target="_blank" style="color:#0057B8;">build.nvidia.com</a></span>'
+        + '<span style="font-size:10px;color:#556B82;">Obtén tu key <b>gratuita</b> en <a href="https://console.groq.com" target="_blank" style="color:#0057B8;">console.groq.com</a></span>'
         + '</div>'
       : '';
 
@@ -3423,7 +3439,7 @@ class ExcelUploaderPro extends HTMLElement {
       +   '<svg width="30" height="30" viewBox="0 0 34 34" xmlns="http://www.w3.org/2000/svg"><circle cx="17" cy="17" r="17" fill="#0057B8"/>' + svgRays + '<circle cx="17" cy="17" r="4.5" fill="#fff"/></svg>'
       +   '<div style="flex:1;min-width:0;">'
       +     '<div style="font-weight:800;font-size:14px;color:#1D2D3E;letter-spacing:.2px;">Joule</div>'
-      +     '<div style="font-size:10px;color:#8B9BAC;margin-top:1px;">Pestaña: ' + stageLabel + ' &nbsp;·&nbsp; <span style="color:#0057B8;">Powered by NVIDIA NIM</span></div>'
+      +     '<div style="font-size:10px;color:#8B9BAC;margin-top:1px;">Pestaña: ' + stageLabel + ' &nbsp;·&nbsp; <span style="color:#0057B8;">Powered by Groq</span></div>'
       +   '</div>'
       +   '<button id="jouClearBtn" title="Nueva conversación" style="background:none;border:1px solid #D1D7DD;border-radius:14px;padding:3px 10px;font-size:11px;color:#556B82;cursor:pointer;font-family:inherit;flex-shrink:0;">↺ Nueva</button>'
       +   '<button id="jouCloseBtn" title="Cerrar Joule" style="background:none;border:none;font-size:18px;color:#8B9BAC;cursor:pointer;padding:2px 6px;line-height:1;font-family:inherit;">✕</button>'
@@ -4028,7 +4044,7 @@ class ExcelUploaderPro extends HTMLElement {
         { icon: '✅', title: 'Navegación por teclado en selector de modelos', desc: 'v3.12.1: corregido shadow.activeElement (antes document.activeElement devolvía el host), ↑↓ y Enter funcionan correctamente dentro del shadow DOM.' },
         { icon: '✅', title: 'Append seguro sin existingDataInfo', desc: 'v3.13.0: banner ámbar de advertencia en el modal de confirmación cuando se usa modo Append sin haber recibido existingDataInfo del modelo SAC.' },
         { icon: '✅', title: 'Persistencia de configuración por historia SAC', desc: 'v3.13.0: claves de localStorage con namespace story:{storyId}:{key} para que cada historia tenga su propia configuración. Migración automática de claves legacy.' },
-        { icon: '✅', title: 'Joule AI Copilot — panel flotante activo con Gemini 2.0 Flash', desc: 'v3.14.0–v3.15.0: Joule deja de ser una pestaña y se convierte en un panel deslizante siempre accesible. Botón con logo SAP en la cabecera del widget. Movido a Google Gemini 2.0 Flash gratuito (1 API key de Google AI Studio, sin coste). Ejecuta acciones reales: crear reglas, navegar, validar, aplicar autofixes y más.' },
+        { icon: '✅', title: 'Joule AI Copilot — panel flotante activo con Groq (Llama 3.3)', desc: 'v3.14.0–v3.17.0: Joule deja de ser una pestaña y se convierte en un panel deslizante siempre accesible. Botón con logo SAP en la cabecera del widget. IA con Groq (Llama 3.3 70B) gratuito, compatible con CORS desde navegador. Ejecuta acciones reales: crear reglas, navegar, validar, aplicar autofixes y más.' },
       ]},
       { quarter: 'Q1 2027', status: 'next', color: '#0064D9', items: [
         { icon: '🔀', title: 'Disparar DataAction automáticamente tras carga', desc: 'Llamar a Table_1.getDataSource().triggerDataAction("DataAction_1") desde onDataReady para ejecutar distribuciones o cálculos derivados sin acción manual en la historia SAC.' },

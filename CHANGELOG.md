@@ -5,6 +5,33 @@ Format: **[version] — date — summary**
 
 ---
 
+## [3.17.1] — 2026-12-15
+
+### Patch · 2 bug fixes
+
+- **Tool orphaning en Joule** — `getApiMessages()` descartaba mensajes `role:'tool'` huérfanos al inicio del slice de historial (-20). Un corte a mitad de un par `assistant(tool_calls)→tool` causaba HTTP 400 permanente en Groq. Fix: descarta mensajes `tool` del principio del slice hasta encontrar un `user` o `assistant`.
+- **Append mode — falso positivo** — `appendNoData` era `true` cuando `existingDataInfo` estaba configurado pero el modelo SAC tenía 0 filas para ese periodo/versión (rows = []). Fix: comprueba `=== null` en vez de `!rows?.length`, distinguiendo "bridge no conectado" de "modelo vacío".
+
+---
+
+## [3.17.0] — 2026-12-14
+
+### Bug fix · Joule: migración a Groq — fix CORS bloqueante
+
+#### 🔑 Problema raíz
+- **NVIDIA NIM** (`integrate.api.nvidia.com`) **no envía cabeceras CORS** (`Access-Control-Allow-Origin`), por lo que el navegador bloqueaba silenciosamente cada llamada al API desde SAC. El error visible en Joule era "Failed to fetch".
+
+#### ✅ Solución — Groq (Llama 3.3 70B)
+- Joule migra a **Groq** (`api.groq.com`) con el modelo `qwen/qwen3.8-27b` (Qwen3).
+- Groq envía `Access-Control-Allow-Origin: *` en las respuestas CORS → funciona desde el navegador SAC.
+- Groq es **completamente gratuito** (registro en [console.groq.com](https://console.groq.com), sin tarjeta de crédito).
+- Mismo formato OpenAI-compatible → cero cambios en la UX o en el comportamiento de las herramientas.
+- La propiedad del widget sigue siendo `aiApiKey` (misma clave, diferente proveedor).
+- Config banner actualizado: instrucciones y enlace a `console.groq.com`.
+- Panel Joule: "Powered by Groq".
+
+---
+
 ## [3.16.0] — 2026-12-14
 
 ### Feature release · Joule migrado a NVIDIA NIM (OpenAI-compatible)
