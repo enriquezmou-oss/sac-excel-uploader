@@ -5,6 +5,21 @@ Format: **[version] — date — summary**
 
 ---
 
+## [3.16.0] — 2026-12-14
+
+### Feature release · Joule migrado a NVIDIA NIM (OpenAI-compatible)
+
+#### 🤖 NVIDIA NIM — Mistral Large con function calling
+- Joule migra de **Google Gemini** a **NVIDIA NIM** (`integrate.api.nvidia.com`) con el modelo `mistralai/mistral-large-4-1t-a52b`.
+- API OpenAI-compatible: funciona con cualquier proveedor que implemente el estándar OpenAI Chat Completions (Groq, together.ai, etc.).
+- Formato de mensajes actualizado a `{role:'user'|'assistant'|'tool', content}`.
+- Tool use en formato OpenAI: `tools=[{type:'function',function:{...}}]`, `tool_calls` en la respuesta del assistant, mensajes `role:'tool'` para resultados.
+- Propiedad renombrada: **`aiGeminiKey` → `aiApiKey`** en el widget y en `webcomponent.json`.
+- Config banner actualizado: muestra `aiApiKey` y enlace a [build.nvidia.com](https://build.nvidia.com).
+- Panel Joule: "Powered by NVIDIA NIM".
+
+---
+
 ## [3.15.1] — 2026-12-14
 
 ### Patch · Joule: 3 mejoras de calidad

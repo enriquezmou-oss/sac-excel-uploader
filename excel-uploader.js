@@ -1,6 +1,6 @@
 /**
  * ExcelUploaderPro — SAP Analytics Cloud Custom Widget
- * Version: 3.15.1
+ * Version: 3.16.0
  * Requires: SheetJS (loaded via CDN automatically if not present)
  * Tag:      <custom-excel-uploader-pro>
  */
@@ -9,7 +9,15 @@ if (typeof ExcelUploaderPro === 'undefined') {
 const _EPM_VERSION = '3.15.0';
 
 const _EPM_CHANGELOG = [
-  { v: '3.15.1', date: '2026-12-14', title: 'Joule: 3 mejoras de calidad (autofixes stats, history trim, chips)',
+  { v: '3.16.0', date: '2026-12-14', title: 'Joule: migración a NVIDIA NIM (Mistral Large, OpenAI-compatible)',
+    items: [
+      'Joule migra de Google Gemini a NVIDIA NIM (integrate.api.nvidia.com) usando el modelo mistralai/mistral-large-4-1t-a52b.',
+      'Formato de API cambiado de Gemini nativo ({role,parts}) a OpenAI-compatible ({role,content}) — funciona con cualquier proveedor OpenAI-compatible.',
+      'Tool use ahora usa el formato OpenAI: tools=[{type:"function",function:{...}}], tool_calls en assistant, role:"tool" para resultados.',
+      'Propiedad renombrada: aiGeminiKey → aiApiKey en el widget y en webcomponent.json.',
+      'Config banner actualizado: muestra aiApiKey y enlace a build.nvidia.com.',
+      'Panel Joule: "Powered by NVIDIA NIM".',
+    ] },
     items: [
       'apply_autofixes ahora reporta cuántas celdas corrigió realmente (fixableCells antes/después); antes devolvía siempre "Auto-correcciones aplicadas." sin datos.',
       'History trimming: _jouSend() envía a Gemini como máximo los últimos 20 mensajes para prevenir token overflow en conversaciones largas. El historial completo sigue visible en el panel.',
@@ -436,8 +444,8 @@ class ExcelUploaderPro extends HTMLElement {
     this._reloadCancelHandler = null;
     this._existingDataInfo    = null; // set by SAC story script via existingDataInfo property
     // Joule AI
-    this._aiGeminiKey   = '';
-    this._jouMessages   = []; // [{role:'user'|'model', parts:[{text}|{functionCall}|{functionResponse}]}]
+    this._aiApiKey    = '';
+    this._jouMessages   = []; // [{role:'user'|'assistant'|'tool', content, tool_calls?, tool_call_id?}]
     this._jouLoading    = false;
     this._jouInputDraft = '';
     this._jouPanelOpen    = false;
@@ -533,9 +541,9 @@ class ExcelUploaderPro extends HTMLElement {
   // SAC story script bridge — callable from Application Builder via webcomponent.json "methods"
   setExistingDataInfo(dataJson) { this.existingDataInfo = dataJson; }
 
-  // ── Joule AI — Google Gemini (configure in SAC Builder) ──
-  get aiGeminiKey()      { return this._aiGeminiKey; }
-  set aiGeminiKey(val)   { this._aiGeminiKey = String(val || '').trim(); }
+  // ── Joule AI — NVIDIA NIM / OpenAI-compatible (configure in SAC Builder) ──
+  get aiApiKey()      { return this._aiApiKey; }
+  set aiApiKey(val)   { this._aiApiKey = String(val || '').trim(); }
 
   _storyId() {
     try { const m = window.location.href.match(/#\/story\/[^/]*\/([^?&#/]+)/); return m ? m[1] : null; } catch (_) { return null; }
@@ -2989,32 +2997,24 @@ class ExcelUploaderPro extends HTMLElement {
   // ── Joule AI methods ──────────────────────────────────────────────────────────
 
   _aiIsConfigured() {
-    return !!(this._aiGeminiKey);
+    return !!(this._aiApiKey);
   }
 
   _jouTools() {
     const reqCols  = (this._requiredColumns || []);
     const fileCols = this._rows && this._rows.length > 0 ? Object.keys(this._rows[0]).filter(k => !k.startsWith('_')) : [];
     const colEnum  = fileCols.length > 0 ? fileCols : (reqCols.length > 0 ? reqCols : ['ID']);
+    const wrap = (name, description, parameters) => ({ type: 'function', function: { name, description, parameters } });
     return [
-      {
-        name: 'navigate_to_tab',
-        description: 'Navega a una pestaña del widget. Úsala cuando el usuario quiera ir a una sección específica.',
-        parameters: {
-          type: 'object',
-          properties: {
+      wrap('navigate_to_tab',
+        'Navega a una pestaña del widget. Úsala cuando el usuario quiera ir a una sección específica.',
+        { type: 'object', properties: {
             tab: { type: 'string', enum: ['uploaderTab', 'rulesTab', 'transformTab', 'monitorTab'],
                    description: 'uploaderTab=Wizard de carga, rulesTab=Reglas de validación, transformTab=Transformaciones, monitorTab=Monitor de auditoría' }
-          },
-          required: ['tab']
-        }
-      },
-      {
-        name: 'add_validation_rule',
-        description: 'Añade una nueva regla de validación al widget. Úsala cuando el usuario pida validar, comprobar o restringir los valores de una columna.',
-        parameters: {
-          type: 'object',
-          properties: {
+          }, required: ['tab'] }),
+      wrap('add_validation_rule',
+        'Añade una nueva regla de validación al widget. Úsala cuando el usuario pida validar, comprobar o restringir los valores de una columna.',
+        { type: 'object', properties: {
             severity:  { type: 'string', enum: ['BLOCKING', 'PREVENTIVE', 'CHECK', 'INFO'],
                          description: 'BLOCKING=impide la carga, PREVENTIVE=requiere confirmación, CHECK=aviso al usuario, INFO=sólo informativo' },
             column:    { type: 'string', description: 'Nombre de la columna (case-sensitive). Columnas disponibles: ' + colEnum.join(', ') },
@@ -3025,90 +3025,47 @@ class ExcelUploaderPro extends HTMLElement {
             max:       { type: 'string', description: 'NUMERIC_RANGE: valor máximo' },
             autoFix:   { type: 'string', description: 'Expresión JS para corregir el valor automáticamente. Tiene acceso a: value (valor actual), num (parseFloat), row (fila completa). Ejemplo: value.trim().toUpperCase()' },
             desc:      { type: 'string', description: 'Descripción corta de la regla. Si no se proporciona, se genera automáticamente.' }
-          },
-          required: ['severity', 'column', 'type']
-        }
-      },
-      {
-        name: 'delete_validation_rule',
-        description: 'Elimina una regla de validación existente por su ID.',
-        parameters: {
-          type: 'object',
-          properties: {
+          }, required: ['severity', 'column', 'type'] }),
+      wrap('delete_validation_rule',
+        'Elimina una regla de validación existente por su ID.',
+        { type: 'object', properties: {
             ruleId: { type: 'string', description: 'ID de la regla (p.ej. RULE-1, RULE-A3F2)' }
-          },
-          required: ['ruleId']
-        }
-      },
-      {
-        name: 'set_required_columns',
-        description: 'Establece las columnas obligatorias del modelo SAC. Reemplaza la lista completa.',
-        parameters: {
-          type: 'object',
-          properties: {
+          }, required: ['ruleId'] }),
+      wrap('set_required_columns',
+        'Establece las columnas obligatorias del modelo SAC. Reemplaza la lista completa.',
+        { type: 'object', properties: {
             columns: { type: 'array', items: { type: 'string' }, description: 'Lista exacta de columnas obligatorias' }
-          },
-          required: ['columns']
-        }
-      },
-      {
-        name: 'set_import_method',
-        description: 'Cambia el método de importación de datos al modelo SAC.',
-        parameters: {
-          type: 'object',
-          properties: {
+          }, required: ['columns'] }),
+      wrap('set_import_method',
+        'Cambia el método de importación de datos al modelo SAC.',
+        { type: 'object', properties: {
             method: { type: 'string', enum: ['replace', 'update', 'append'],
                       description: 'replace=reemplaza filas coincidentes, update=actualiza/merge, append=añade nuevas filas' }
-          },
-          required: ['method']
-        }
-      },
-      {
-        name: 'set_target_version',
-        description: 'Establece la versión SAC objetivo de la carga (p.ej. Actual, Budget_2027).',
-        parameters: {
-          type: 'object',
-          properties: {
+          }, required: ['method'] }),
+      wrap('set_target_version',
+        'Establece la versión SAC objetivo de la carga (p.ej. Actual, Budget_2027).',
+        { type: 'object', properties: {
             version: { type: 'string', description: 'Nombre de la versión SAC' }
-          },
-          required: ['version']
-        }
-      },
-      {
-        name: 'set_target_date',
-        description: 'Establece el periodo/fecha objetivo de la carga (p.ej. 202701, 2027-01).',
-        parameters: {
-          type: 'object',
-          properties: {
+          }, required: ['version'] }),
+      wrap('set_target_date',
+        'Establece el periodo/fecha objetivo de la carga (p.ej. 202701, 2027-01).',
+        { type: 'object', properties: {
             date: { type: 'string', description: 'Periodo en formato YYYYMM o YYYY-MM' }
-          },
-          required: ['date']
-        }
-      },
-      {
-        name: 'run_validation',
-        description: 'Ejecuta la validación sobre los datos cargados actualmente y devuelve el resumen de errores.',
-        parameters: { type: 'object', properties: { dummy: { type: 'string', description: 'ignorar' } } }
-      },
-      {
-        name: 'apply_autofixes',
-        description: 'Aplica todas las correcciones automáticas disponibles (autoFix) en las reglas activas.',
-        parameters: { type: 'object', properties: { dummy: { type: 'string', description: 'ignorar' } } }
-      },
-      {
-        name: 'add_conversion_rule',
-        description: 'Añade una regla de conversión de valores para una columna (tabla origen→destino). Útil para normalizar códigos de empresa, centros de coste, etc.',
-        parameters: {
-          type: 'object',
-          properties: {
+          }, required: ['date'] }),
+      wrap('run_validation',
+        'Ejecuta la validación sobre los datos cargados actualmente y devuelve el resumen de errores.',
+        { type: 'object', properties: {} }),
+      wrap('apply_autofixes',
+        'Aplica todas las correcciones automáticas disponibles (autoFix) en las reglas activas.',
+        { type: 'object', properties: {} }),
+      wrap('add_conversion_rule',
+        'Añade una regla de conversión de valores para una columna (tabla origen→destino). Útil para normalizar códigos de empresa, centros de coste, etc.',
+        { type: 'object', properties: {
             column:  { type: 'string', description: 'Columna a la que se aplica la conversión' },
             source:  { type: 'string', description: 'Valor origen (valor que aparece en el Excel)' },
             target:  { type: 'string', description: 'Valor destino (valor que debe enviarse a SAC)' },
             mode:    { type: 'string', enum: ['EXACT', 'CONTAINS', 'STARTS_WITH', 'REGEX'], description: 'Modo de comparación del valor origen. Por defecto EXACT.' }
-          },
-          required: ['column', 'source', 'target']
-        }
-      }
+          }, required: ['column', 'source', 'target'] }),
     ];
   }
 
@@ -3217,24 +3174,32 @@ class ExcelUploaderPro extends HTMLElement {
 
   async _jouSend(message) {
     if (!message || this._jouLoading) return;
-    this._jouMessages.push({ role: 'user', parts: [{ text: message }] });
+    this._jouMessages.push({ role: 'user', content: message });
     this._jouLastActions = [];
     this._jouLoading = true;
     this._render();
 
-    const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' + this._aiGeminiKey;
+    const NIM_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
+    const NIM_MODEL = 'mistralai/mistral-large-4-1t-a52b';
     const MAX_HISTORY = 20;
-    const getApiMessages = () => this._jouMessages.length > MAX_HISTORY ? this._jouMessages.slice(-MAX_HISTORY) : this._jouMessages;
 
-    const doPost = async (messages) => {
-      const resp = await fetch(GEMINI_URL, {
+    const getApiMessages = () => {
+      const history = this._jouMessages.length > MAX_HISTORY
+        ? this._jouMessages.slice(-MAX_HISTORY)
+        : this._jouMessages;
+      return [{ role: 'system', content: this._jouBuildContext() }].concat(history);
+    };
+
+    const doPost = async () => {
+      const resp = await fetch(NIM_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + this._aiApiKey },
         body: JSON.stringify({
-          system_instruction: { parts: [{ text: this._jouBuildContext() }] },
-          contents: messages,
-          tools: [{ function_declarations: this._jouTools() }],
-          generationConfig: { maxOutputTokens: 1500 }
+          model: NIM_MODEL,
+          messages: getApiMessages(),
+          tools: this._jouTools(),
+          tool_choice: 'auto',
+          max_tokens: 1500
         })
       });
       if (!resp.ok) {
@@ -3245,39 +3210,37 @@ class ExcelUploaderPro extends HTMLElement {
     };
 
     try {
-      let data = await doPost(getApiMessages());
-      const candidate = data.candidates && data.candidates[0];
-      if (!candidate) throw new Error('Sin respuesta del modelo');
+      let data = await doPost();
+      const choice = data.choices && data.choices[0];
+      if (!choice) throw new Error('Sin respuesta del modelo');
 
-      const parts = (candidate.content && candidate.content.parts) || [];
-      const funcCalls = parts.filter(function(p) { return p.functionCall; });
+      const msg = choice.message;
+      const toolCalls = msg.tool_calls;
 
-      if (funcCalls.length > 0) {
-        // Add model turn (with function call parts) to history
-        this._jouMessages.push({ role: 'model', parts: parts });
+      if (toolCalls && toolCalls.length > 0) {
+        this._jouMessages.push({ role: 'assistant', content: msg.content || null, tool_calls: toolCalls });
 
-        const toolResults = [];
-        for (var i = 0; i < funcCalls.length; i++) {
-          var fc = funcCalls[i].functionCall;
-          var result = await this._jouExecuteTool(fc.name, fc.args || {});
-          this._jouLastActions.push({ name: fc.name, input: fc.args || {}, result });
-          toolResults.push({ functionResponse: { name: fc.name, response: result } });
+        for (var i = 0; i < toolCalls.length; i++) {
+          var tc = toolCalls[i];
+          var args = {};
+          try { args = JSON.parse(tc.function.arguments || '{}'); } catch (_) {}
+          var result = await this._jouExecuteTool(tc.function.name, args);
+          this._jouLastActions.push({ name: tc.function.name, input: args, result });
+          this._jouMessages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
         }
 
-        // Re-render widget so the user sees the effect of the actions immediately
         this._render();
 
-        // Add function results turn and get final text response
-        this._jouMessages.push({ role: 'user', parts: toolResults });
-        data = await doPost(getApiMessages());
-
-        const finalParts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
-        this._jouMessages.push({ role: 'model', parts: finalParts });
+        data = await doPost();
+        const finalChoice = data.choices && data.choices[0];
+        if (finalChoice && finalChoice.message) {
+          this._jouMessages.push({ role: 'assistant', content: finalChoice.message.content || '' });
+        }
       } else {
-        this._jouMessages.push({ role: 'model', parts: parts });
+        this._jouMessages.push({ role: 'assistant', content: msg.content || '' });
       }
     } catch (e) {
-      this._jouMessages.push({ role: 'model', parts: [{ text: '⚠️ Error al contactar con Joule: ' + e.message }] });
+      this._jouMessages.push({ role: 'assistant', content: '⚠️ Error al contactar con Joule: ' + e.message });
     }
 
     this._jouLoading = false;
@@ -3385,19 +3348,20 @@ class ExcelUploaderPro extends HTMLElement {
     };
     const chips = chipsByTab[this._activeTab] || chipsByTab.uploaderTab;
 
-    // Build message bubble HTML — Gemini format: {role, parts:[{text}|{functionCall}|{functionResponse}]}
+    // Build message bubble HTML — OpenAI format: {role:'user'|'assistant'|'tool', content, tool_calls?}
     const msgHtml = msgs.map((m, idx) => {
-      const isUser  = m.role === 'user';
-      const isModel = m.role === 'model';
-      // Extract text parts; skip turns that are purely function calls or function responses
-      const textParts = (m.parts || []).filter(function(p) { return p.text; });
-      if (textParts.length === 0) return '';
-      const rawText = textParts[0].text;
+      // Skip system, tool-result and pure-tool-call turns
+      if (m.role === 'system' || m.role === 'tool') return '';
+      if (m.role === 'assistant' && !m.content && m.tool_calls) return '';
+      const isUser = m.role === 'user';
+      const rawText = typeof m.content === 'string' ? m.content : '';
+      if (!rawText) return '';
       const content = isUser ? this._esc(rawText) : this._jouRenderMarkdown(rawText);
 
-      // For the last model message, prepend action cards
+      // For the last assistant message, prepend action cards
       let actionCardsHtml = '';
-      if (isModel && idx === msgs.length - 1 && this._jouLastActions.length > 0) {
+      const isAssistant = m.role === 'assistant';
+      if (isAssistant && idx === msgs.length - 1 && this._jouLastActions.length > 0) {
         actionCardsHtml = this._jouLastActions.map(a => {
           const icon = a.result.ok ? '✅' : '⚠️';
           const bg   = a.result.ok ? '#F0FFF4' : '#FFF8E1';
@@ -3435,9 +3399,9 @@ class ExcelUploaderPro extends HTMLElement {
       ? '<div style="margin:16px;padding:16px 20px;background:#EEF5FE;border:1px solid #A8C8F5;border-radius:8px;text-align:center;color:#1D2D3E;font-size:12px;line-height:1.7;">'
         + '<div style="font-size:26px;margin-bottom:6px;">🔑</div>'
         + '<b>Joule no está configurado.</b><br>'
-        + 'En el <b>SAC Builder</b> (panel derecho) añade tu<br>clave de Google AI Studio:<br><br>'
-        + '<code style="background:#D6E8FB;padding:3px 8px;border-radius:3px;font-size:11px;">aiGeminiKey</code><br><br>'
-        + '<span style="font-size:10px;color:#556B82;">Gratuito en <a href="https://aistudio.google.com" target="_blank" style="color:#0057B8;">aistudio.google.com</a></span>'
+        + 'En el <b>SAC Builder</b> (panel derecho) añade tu<br>clave de NVIDIA NIM:<br><br>'
+        + '<code style="background:#D6E8FB;padding:3px 8px;border-radius:3px;font-size:11px;">aiApiKey</code><br><br>'
+        + '<span style="font-size:10px;color:#556B82;">Obtén tu key gratuita en <a href="https://build.nvidia.com" target="_blank" style="color:#0057B8;">build.nvidia.com</a></span>'
         + '</div>'
       : '';
 
@@ -3459,7 +3423,7 @@ class ExcelUploaderPro extends HTMLElement {
       +   '<svg width="30" height="30" viewBox="0 0 34 34" xmlns="http://www.w3.org/2000/svg"><circle cx="17" cy="17" r="17" fill="#0057B8"/>' + svgRays + '<circle cx="17" cy="17" r="4.5" fill="#fff"/></svg>'
       +   '<div style="flex:1;min-width:0;">'
       +     '<div style="font-weight:800;font-size:14px;color:#1D2D3E;letter-spacing:.2px;">Joule</div>'
-      +     '<div style="font-size:10px;color:#8B9BAC;margin-top:1px;">Pestaña: ' + stageLabel + ' &nbsp;·&nbsp; <span style="color:#0057B8;">Powered by Gemini</span></div>'
+      +     '<div style="font-size:10px;color:#8B9BAC;margin-top:1px;">Pestaña: ' + stageLabel + ' &nbsp;·&nbsp; <span style="color:#0057B8;">Powered by NVIDIA NIM</span></div>'
       +   '</div>'
       +   '<button id="jouClearBtn" title="Nueva conversación" style="background:none;border:1px solid #D1D7DD;border-radius:14px;padding:3px 10px;font-size:11px;color:#556B82;cursor:pointer;font-family:inherit;flex-shrink:0;">↺ Nueva</button>'
       +   '<button id="jouCloseBtn" title="Cerrar Joule" style="background:none;border:none;font-size:18px;color:#8B9BAC;cursor:pointer;padding:2px 6px;line-height:1;font-family:inherit;">✕</button>'

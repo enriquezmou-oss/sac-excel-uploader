@@ -1,6 +1,6 @@
 {
   "id": "com.sap.sac.exceluploaderpro",
-  "version": "3.15.1",
+  "version": "3.16.0",
   "name": "Excel Planning Uploader Pro",
   "description": "Multi-Sheet Consolidation, Transform & Convert, Alert Semaphores for SAC Planning",
   "newInstancePrefix": "ExcelUploaderPro_",
@@ -46,7 +46,7 @@
       "type": "string",
       "default": ""
     },
-    "aiGeminiKey": {
+    "aiApiKey": {
       "type": "string",
       "default": ""
     }
