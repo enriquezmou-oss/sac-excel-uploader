@@ -5,6 +5,23 @@ Format: **[version] — date — summary**
 
 ---
 
+## [3.19.0] — 2026-12-16
+
+### Feature · Joule: Claude Sonnet 5.5 via SAP AI Core — formato Anthropic nativo
+
+El deployment `d91e28ad2955c3aa` sirve **Claude Sonnet 5.5** con el formato Anthropic Bedrock, no OpenAI. El widget ahora usa el formato correcto.
+
+#### Cambios técnicos
+- Endpoint: `/v2/inference/deployments/{id}/invoke` (antes `/chat/completions`)
+- Header: `AI-Resource-Group: default` (obligatorio)
+- Request body: `{anthropic_version: "bedrock-2023-05-31", system, messages, tools, max_tokens}`
+- `_jouTools()`: formato Anthropic `{name, description, input_schema}` — eliminado el wrapper `{type:"function", function:{...}}`
+- Mensajes de tool use: `tool_use` en `content[]` del assistant, `tool_result` en `content[]` del user
+- `getApiMessages()`: descarta historial hasta encontrar `role:'user'` con content string
+- Rendering: salta mensajes con `content` array (tool_use/tool_result internos)
+
+---
+
 ## [3.18.0] — 2026-12-16
 
 ### Feature · Joule: SAP BTP AI Core — 2 propiedades, OAuth2 automático

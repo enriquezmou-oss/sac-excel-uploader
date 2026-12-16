@@ -1,14 +1,23 @@
 /**
  * ExcelUploaderPro — SAP Analytics Cloud Custom Widget
- * Version: 3.18.0
+ * Version: 3.19.0
  * Requires: SheetJS (loaded via CDN automatically if not present)
  * Tag:      <custom-excel-uploader-pro>
  */
 if (typeof ExcelUploaderPro === 'undefined') {
 
-const _EPM_VERSION = '3.18.0';
+const _EPM_VERSION = '3.19.0';
 
 const _EPM_CHANGELOG = [
+  { v: '3.19.0', date: '2026-12-16', title: 'Joule: Claude Sonnet 5.5 via SAP AI Core — formato Anthropic nativo',
+    items: [
+      'Deployment d91e28ad2955c3aa usa Claude Sonnet 5.5 con formato Anthropic (bedrock-2023-05-31), no OpenAI-compatible.',
+      'Endpoint cambiado a /invoke; header AI-Resource-Group: default requerido.',
+      '_jouTools() ahora usa formato Anthropic: {name, description, input_schema} en vez del wrapper OpenAI {type:"function", function:{...}}.',
+      'Mensajes de herramientas ahora en formato Anthropic: tool_use en content del assistant, tool_result en content del user.',
+      'getApiMessages() actualizado: descarta hasta encontrar el primer user con content de texto (string).',
+      'Rendering actualizado: salta mensajes con content array (tool_use/tool_result internos).',
+    ] },
   { v: '3.18.0', date: '2026-12-16', title: 'Joule: SAP BTP AI Core — 2 propiedades, OAuth2 automático',
     items: [
       'Joule migra de Groq a SAP BTP AI Core con solo 2 propiedades en SAC Builder: aiServiceKey (pega el JSON completo de la Service Key) y aiDeploymentId (el Deployment ID).',
@@ -3052,7 +3061,7 @@ class ExcelUploaderPro extends HTMLElement {
     const reqCols  = (this._requiredColumns || []);
     const fileCols = this._rows && this._rows.length > 0 ? Object.keys(this._rows[0]).filter(k => !k.startsWith('_')) : [];
     const colEnum  = fileCols.length > 0 ? fileCols : (reqCols.length > 0 ? reqCols : ['ID']);
-    const wrap = (name, description, parameters) => ({ type: 'function', function: { name, description, parameters } });
+    const wrap = (name, description, input_schema) => ({ name, description, input_schema });
     return [
       wrap('navigate_to_tab',
         'Navega a una pestaña del widget. Úsala cuando el usuario quiera ir a una sección específica.',
@@ -3233,9 +3242,13 @@ class ExcelUploaderPro extends HTMLElement {
       let history = this._jouMessages.length > MAX_HISTORY
         ? this._jouMessages.slice(-MAX_HISTORY)
         : this._jouMessages;
-      // Never start with an orphaned tool message — slice may cut mid tool-pair → HTTP 400
-      while (history.length > 0 && history[0].role === 'tool') history = history.slice(1);
-      return [{ role: 'system', content: this._jouBuildContext() }].concat(history);
+      // Anthropic: primera message debe ser role:'user' con content string
+      while (history.length > 0) {
+        const first = history[0];
+        if (first.role === 'user' && typeof first.content === 'string') break;
+        history = history.slice(1);
+      }
+      return history;
     };
 
     var sk;
@@ -3244,17 +3257,22 @@ class ExcelUploaderPro extends HTMLElement {
       this._jouLoading = false; this._render(); return;
     }
     var AI_API_URL = ((sk.serviceurls && sk.serviceurls.AI_API_URL) || sk.AI_API_URL || '').replace(/\/$/, '');
-    var AI_URL = AI_API_URL + '/v2/inference/deployments/' + this._aiDeploymentId + '/chat/completions';
+    var AI_URL = AI_API_URL + '/v2/inference/deployments/' + this._aiDeploymentId + '/invoke';
 
     const doPost = async () => {
       const token = await this._aiGetToken();
       const resp = await fetch(AI_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + token,
+          'AI-Resource-Group': 'default'
+        },
         body: JSON.stringify({
+          anthropic_version: 'bedrock-2023-05-31',
+          system: this._jouBuildContext(),
           messages: getApiMessages(),
           tools: this._jouTools(),
-          tool_choice: 'auto',
           max_tokens: 1500
         })
       });
@@ -3267,33 +3285,29 @@ class ExcelUploaderPro extends HTMLElement {
 
     try {
       let data = await doPost();
-      const choice = data.choices && data.choices[0];
-      if (!choice) throw new Error('Sin respuesta del modelo');
+      const content = data.content || [];
+      const toolUseBlocks = content.filter(b => b.type === 'tool_use');
+      const textBlocks    = content.filter(b => b.type === 'text');
 
-      const msg = choice.message;
-      const toolCalls = msg.tool_calls;
+      if (toolUseBlocks.length > 0) {
+        this._jouMessages.push({ role: 'assistant', content: content });
 
-      if (toolCalls && toolCalls.length > 0) {
-        this._jouMessages.push({ role: 'assistant', content: msg.content || null, tool_calls: toolCalls });
-
-        for (var i = 0; i < toolCalls.length; i++) {
-          var tc = toolCalls[i];
-          var args = {};
-          try { args = JSON.parse(tc.function.arguments || '{}'); } catch (_) {}
-          var result = await this._jouExecuteTool(tc.function.name, args);
-          this._jouLastActions.push({ name: tc.function.name, input: args, result });
-          this._jouMessages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
+        var toolResults = [];
+        for (var i = 0; i < toolUseBlocks.length; i++) {
+          var tb = toolUseBlocks[i];
+          var result = await this._jouExecuteTool(tb.name, tb.input || {});
+          this._jouLastActions.push({ name: tb.name, input: tb.input, result });
+          toolResults.push({ type: 'tool_result', tool_use_id: tb.id, content: JSON.stringify(result) });
         }
-
+        this._jouMessages.push({ role: 'user', content: toolResults });
         this._render();
 
         data = await doPost();
-        const finalChoice = data.choices && data.choices[0];
-        if (finalChoice && finalChoice.message) {
-          this._jouMessages.push({ role: 'assistant', content: finalChoice.message.content || '' });
-        }
+        const finalContent = data.content || [];
+        const finalText = finalContent.filter(b => b.type === 'text').map(b => b.text).join('');
+        this._jouMessages.push({ role: 'assistant', content: finalText || '' });
       } else {
-        this._jouMessages.push({ role: 'assistant', content: msg.content || '' });
+        this._jouMessages.push({ role: 'assistant', content: textBlocks.map(b => b.text).join('') || '' });
       }
     } catch (e) {
       this._jouMessages.push({ role: 'assistant', content: '⚠️ Error al contactar con Joule: ' + e.message });
@@ -3404,11 +3418,11 @@ class ExcelUploaderPro extends HTMLElement {
     };
     const chips = chipsByTab[this._activeTab] || chipsByTab.uploaderTab;
 
-    // Build message bubble HTML — OpenAI format: {role:'user'|'assistant'|'tool', content, tool_calls?}
+    // Build message bubble HTML — Anthropic format: {role:'user'|'assistant', content: string | array}
     const msgHtml = msgs.map((m, idx) => {
-      // Skip system, tool-result and pure-tool-call turns
-      if (m.role === 'system' || m.role === 'tool') return '';
-      if (m.role === 'assistant' && !m.content && m.tool_calls) return '';
+      if (m.role === 'system') return '';
+      // Skip internal Anthropic tool turns (tool_use in assistant, tool_result in user)
+      if (Array.isArray(m.content)) return '';
       const isUser = m.role === 'user';
       const rawText = typeof m.content === 'string' ? m.content : '';
       if (!rawText) return '';
