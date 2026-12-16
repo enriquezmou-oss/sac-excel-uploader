@@ -1,14 +1,20 @@
 /**
  * ExcelUploaderPro — SAP Analytics Cloud Custom Widget
- * Version: 3.19.1
+ * Version: 3.19.2
  * Requires: SheetJS (loaded via CDN automatically if not present)
  * Tag:      <custom-excel-uploader-pro>
  */
 if (typeof ExcelUploaderPro === 'undefined') {
 
-const _EPM_VERSION = '3.19.1';
+const _EPM_VERSION = '3.19.2';
 
 const _EPM_CHANGELOG = [
+  { v: '3.19.2', date: '2026-12-16', title: 'UX: ayudas y roadmap actualizados — Joule en Help + Q4 2026 actualizado',
+    items: [
+      'Roadmap Q4 2026: item de Joule actualizado de "Groq / Llama 3.3" a "Claude Sonnet 5.5 via SAP BTP AI Core" (v3.14.0–v3.19.1).',
+      'Help modal: añadido Step 5 — Joule AI Copilot. Explica las 2 propiedades en SAC Builder (aiServiceKey + aiDeploymentId) y qué puede hacer Joule.',
+      'Help modal: subtitle actualizado para incluir "Joule AI".',
+    ] },
   { v: '3.19.1', date: '2026-12-16', title: 'Patch: 3 bug fixes en Joule Anthropic — tool_result strip, texto mixto, array vacío',
     items: [
       'Fix crítico: doPost() ahora recibe el array de mensajes como parámetro (apiMsgs) en vez de llamar a buildApiMessages() internamente. Esto evita que el segundo doPost() (tras tool execution) vuelva a recortar _jouMessages y pierda los tool_result blocks → HTTP 400 permanente.',
@@ -4120,7 +4126,7 @@ class ExcelUploaderPro extends HTMLElement {
         { icon: '✅', title: 'Navegación por teclado en selector de modelos', desc: 'v3.12.1: corregido shadow.activeElement (antes document.activeElement devolvía el host), ↑↓ y Enter funcionan correctamente dentro del shadow DOM.' },
         { icon: '✅', title: 'Append seguro sin existingDataInfo', desc: 'v3.13.0: banner ámbar de advertencia en el modal de confirmación cuando se usa modo Append sin haber recibido existingDataInfo del modelo SAC.' },
         { icon: '✅', title: 'Persistencia de configuración por historia SAC', desc: 'v3.13.0: claves de localStorage con namespace story:{storyId}:{key} para que cada historia tenga su propia configuración. Migración automática de claves legacy.' },
-        { icon: '✅', title: 'Joule AI Copilot — panel flotante activo con Groq (Llama 3.3)', desc: 'v3.14.0–v3.17.0: Joule deja de ser una pestaña y se convierte en un panel deslizante siempre accesible. Botón con logo SAP en la cabecera del widget. IA con Groq (Llama 3.3 70B) gratuito, compatible con CORS desde navegador. Ejecuta acciones reales: crear reglas, navegar, validar, aplicar autofixes y más.' },
+        { icon: '✅', title: 'Joule AI Copilot — Claude Sonnet 5.5 via SAP BTP AI Core', desc: 'v3.14.0–v3.19.1: Joule deja de ser una pestaña y se convierte en un panel deslizante siempre accesible desde la cabecera. Configuración con 2 propiedades en SAC Builder: aiServiceKey (JSON completo de la Service Key BTP) + aiDeploymentId. OAuth2 client_credentials automático con caché de token. Formato Anthropic nativo (bedrock-2023-05-31) sobre Claude Sonnet 5.5. Ejecuta acciones reales: crear reglas de validación, navegar entre pestañas, aplicar autofixes, configurar transformaciones y responder preguntas sobre los datos.' },
       ]},
       { quarter: 'Q1 2027', status: 'next', color: '#0064D9', items: [
         { icon: '🔀', title: 'Disparar DataAction automáticamente tras carga', desc: 'Llamar a Table_1.getDataSource().triggerDataAction("DataAction_1") desde onDataReady para ejecutar distribuciones o cálculos derivados sin acción manual en la historia SAC.' },
@@ -4194,7 +4200,7 @@ class ExcelUploaderPro extends HTMLElement {
               <span style="background:#0070F2;color:#FFF;width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;">?</span>
               <div>
                 <h3 style="margin:0;color:#1D2D3E;font-size:16px;">📘 Interactive Help Guide — Excel Planning Uploader Pro</h3>
-                <span style="font-size:11px;color:#556B82;">Full/Delta Load, Sheet Selector, Scoped Rules, Semaphores & Multi-Format Audit Exports</span>
+                <span style="font-size:11px;color:#556B82;">Full/Delta Load · Sheet Selector · Scoped Rules · Semaphores · Audit Exports · Joule AI</span>
               </div>
             </div>
             <button class="btn" id="closeHelpModalBtn" type="button">✕ Close Help</button>
@@ -4215,6 +4221,10 @@ class ExcelUploaderPro extends HTMLElement {
             <div class="help-step-box">
               <div class="help-step-title">🛡️ 4. Audit Monitor & XLSX / CSV / TXT Exports</div>
               <p style="margin:4px 0 0;font-size:12px;line-height:1.45;">In <strong>🛡️ Audit Monitor</strong>, export directly to <strong>.XLSX</strong>, <strong>.CSV</strong>, or <strong>.TXT</strong>, or open <strong>⚙️ Configure Export</strong> to pick exact column counts, comments, and cell modification logs.</p>
+            </div>
+            <div class="help-step-box" style="grid-column:1/-1;">
+              <div class="help-step-title">🤖 5. Joule AI Copilot — SAP BTP AI Core</div>
+              <p style="margin:4px 0 0;font-size:12px;line-height:1.45;">Click the <strong>Joule button</strong> in the widget header to open the AI panel. Configure two properties in <strong>SAC Builder → Builder panel</strong>: <code style="background:#F0F3F5;padding:1px 4px;border-radius:3px;">aiServiceKey</code> (paste the full BTP Service Key JSON) and <code style="background:#F0F3F5;padding:1px 4px;border-radius:3px;">aiDeploymentId</code> (your AI Core Deployment ID). Joule can <strong>create validation rules</strong>, <strong>navigate between tabs</strong>, <strong>apply auto-fixes</strong>, <strong>configure transformations</strong>, and answer questions about your data — all in natural language.</p>
             </div>
           </div>
         </div>
