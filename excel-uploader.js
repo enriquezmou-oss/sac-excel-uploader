@@ -1,14 +1,20 @@
 /**
  * ExcelUploaderPro — SAP Analytics Cloud Custom Widget
- * Version: 3.19.0
+ * Version: 3.19.1
  * Requires: SheetJS (loaded via CDN automatically if not present)
  * Tag:      <custom-excel-uploader-pro>
  */
 if (typeof ExcelUploaderPro === 'undefined') {
 
-const _EPM_VERSION = '3.19.0';
+const _EPM_VERSION = '3.19.1';
 
 const _EPM_CHANGELOG = [
+  { v: '3.19.1', date: '2026-12-16', title: 'Patch: 3 bug fixes en Joule Anthropic — tool_result strip, texto mixto, array vacío',
+    items: [
+      'Fix crítico: doPost() ahora recibe el array de mensajes como parámetro (apiMsgs) en vez de llamar a buildApiMessages() internamente. Esto evita que el segundo doPost() (tras tool execution) vuelva a recortar _jouMessages y pierda los tool_result blocks → HTTP 400 permanente.',
+      'Fix: Rendering de mensajes con content array mixto (text + tool_use). Antes Array.isArray() devolvía vacío incluso si había texto visible. Ahora extrae y renderiza los text blocks del array.',
+      'Fix: buildApiMessages() devuelve [{role:"user", content: message}] si el recorte de historial deja el array vacío, evitando HTTP 400 por messages:[].',
+    ] },
   { v: '3.19.0', date: '2026-12-16', title: 'Joule: Claude Sonnet 5.5 via SAP AI Core — formato Anthropic nativo',
     items: [
       'Deployment d91e28ad2955c3aa usa Claude Sonnet 5.5 con formato Anthropic (bedrock-2023-05-31), no OpenAI-compatible.',
@@ -3238,7 +3244,7 @@ class ExcelUploaderPro extends HTMLElement {
 
     const MAX_HISTORY = 20;
 
-    const getApiMessages = () => {
+    const buildApiMessages = () => {
       let history = this._jouMessages.length > MAX_HISTORY
         ? this._jouMessages.slice(-MAX_HISTORY)
         : this._jouMessages;
@@ -3248,6 +3254,8 @@ class ExcelUploaderPro extends HTMLElement {
         if (first.role === 'user' && typeof first.content === 'string') break;
         history = history.slice(1);
       }
+      // If nothing left after strip (edge case), fall back to the current turn's user message
+      if (history.length === 0) return [{ role: 'user', content: message }];
       return history;
     };
 
@@ -3259,7 +3267,7 @@ class ExcelUploaderPro extends HTMLElement {
     var AI_API_URL = ((sk.serviceurls && sk.serviceurls.AI_API_URL) || sk.AI_API_URL || '').replace(/\/$/, '');
     var AI_URL = AI_API_URL + '/v2/inference/deployments/' + this._aiDeploymentId + '/invoke';
 
-    const doPost = async () => {
+    const doPost = async (msgs) => {
       const token = await this._aiGetToken();
       const resp = await fetch(AI_URL, {
         method: 'POST',
@@ -3271,7 +3279,7 @@ class ExcelUploaderPro extends HTMLElement {
         body: JSON.stringify({
           anthropic_version: 'bedrock-2023-05-31',
           system: this._jouBuildContext(),
-          messages: getApiMessages(),
+          messages: msgs,
           tools: this._jouTools(),
           max_tokens: 1500
         })
@@ -3284,13 +3292,17 @@ class ExcelUploaderPro extends HTMLElement {
     };
 
     try {
-      let data = await doPost();
+      // Build once — the second doPost extends this local array, never re-slices _jouMessages
+      var apiMsgs = buildApiMessages();
+      let data = await doPost(apiMsgs);
       const content = data.content || [];
       const toolUseBlocks = content.filter(b => b.type === 'tool_use');
       const textBlocks    = content.filter(b => b.type === 'text');
 
       if (toolUseBlocks.length > 0) {
-        this._jouMessages.push({ role: 'assistant', content: content });
+        const assistantMsg = { role: 'assistant', content: content };
+        this._jouMessages.push(assistantMsg);
+        apiMsgs = apiMsgs.concat([assistantMsg]);
 
         var toolResults = [];
         for (var i = 0; i < toolUseBlocks.length; i++) {
@@ -3299,10 +3311,12 @@ class ExcelUploaderPro extends HTMLElement {
           this._jouLastActions.push({ name: tb.name, input: tb.input, result });
           toolResults.push({ type: 'tool_result', tool_use_id: tb.id, content: JSON.stringify(result) });
         }
-        this._jouMessages.push({ role: 'user', content: toolResults });
+        const toolResultMsg = { role: 'user', content: toolResults };
+        this._jouMessages.push(toolResultMsg);
+        apiMsgs = apiMsgs.concat([toolResultMsg]);  // second call sees the tool results
         this._render();
 
-        data = await doPost();
+        data = await doPost(apiMsgs);
         const finalContent = data.content || [];
         const finalText = finalContent.filter(b => b.type === 'text').map(b => b.text).join('');
         this._jouMessages.push({ role: 'assistant', content: finalText || '' });
@@ -3421,10 +3435,16 @@ class ExcelUploaderPro extends HTMLElement {
     // Build message bubble HTML — Anthropic format: {role:'user'|'assistant', content: string | array}
     const msgHtml = msgs.map((m, idx) => {
       if (m.role === 'system') return '';
-      // Skip internal Anthropic tool turns (tool_use in assistant, tool_result in user)
-      if (Array.isArray(m.content)) return '';
       const isUser = m.role === 'user';
-      const rawText = typeof m.content === 'string' ? m.content : '';
+      let rawText;
+      if (Array.isArray(m.content)) {
+        // User arrays = tool_result messages (internal) — skip entirely
+        if (isUser) return '';
+        // Assistant arrays may mix text + tool_use blocks; extract visible text
+        rawText = m.content.filter(b => b.type === 'text').map(b => b.text).join('');
+      } else {
+        rawText = typeof m.content === 'string' ? m.content : '';
+      }
       if (!rawText) return '';
       const content = isUser ? this._esc(rawText) : this._jouRenderMarkdown(rawText);
 
