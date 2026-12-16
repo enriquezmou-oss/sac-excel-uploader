@@ -1,14 +1,22 @@
 /**
  * ExcelUploaderPro — SAP Analytics Cloud Custom Widget
- * Version: 3.17.1
+ * Version: 3.18.0
  * Requires: SheetJS (loaded via CDN automatically if not present)
  * Tag:      <custom-excel-uploader-pro>
  */
 if (typeof ExcelUploaderPro === 'undefined') {
 
-const _EPM_VERSION = '3.17.1';
+const _EPM_VERSION = '3.18.0';
 
 const _EPM_CHANGELOG = [
+  { v: '3.18.0', date: '2026-12-16', title: 'Joule: SAP BTP AI Core — 2 propiedades, OAuth2 automático',
+    items: [
+      'Joule migra de Groq a SAP BTP AI Core con solo 2 propiedades en SAC Builder: aiServiceKey (pega el JSON completo de la Service Key) y aiDeploymentId (el Deployment ID).',
+      'El widget parsea automáticamente el JSON de la Service Key para extraer clientId, clientSecret, tokenUrl y AI_API_URL.',
+      'OAuth2 token (client_credentials) se obtiene y cachea automáticamente; se renueva antes de que expire.',
+      'Endpoint: {AI_API_URL}/v2/inference/deployments/{deploymentId}/chat/completions (formato OpenAI-compatible).',
+      'Eliminada la propiedad aiApiKey (Groq). Panel actualizado: "Powered by SAP BTP AI Core".',
+    ] },
   { v: '3.17.1', date: '2026-12-15', title: 'Patch: 2 bug fixes — tool orphaning + appendNoData false positive',
     items: [
       'Fix: getApiMessages() en _jouSend() ahora descarta mensajes role:"tool" huérfanos al inicio del slice(-20). Un corte de historial a mitad de un par assistant(tool_calls)→tool causaba HTTP 400 permanente en Groq/OpenAI.',
@@ -458,7 +466,10 @@ class ExcelUploaderPro extends HTMLElement {
     this._reloadCancelHandler = null;
     this._existingDataInfo    = null; // set by SAC story script via existingDataInfo property
     // Joule AI
-    this._aiApiKey    = '';
+    this._aiServiceKey   = '';
+    this._aiDeploymentId = '';
+    this._aiToken        = null;
+    this._aiTokenExpiry  = 0;
     this._jouMessages   = []; // [{role:'user'|'assistant'|'tool', content, tool_calls?, tool_call_id?}]
     this._jouLoading    = false;
     this._jouInputDraft = '';
@@ -555,9 +566,11 @@ class ExcelUploaderPro extends HTMLElement {
   // SAC story script bridge — callable from Application Builder via webcomponent.json "methods"
   setExistingDataInfo(dataJson) { this.existingDataInfo = dataJson; }
 
-  // ── Joule AI — Groq / OpenAI-compatible (configure in SAC Builder) ──
-  get aiApiKey()      { return this._aiApiKey; }
-  set aiApiKey(val)   { this._aiApiKey = String(val || '').trim(); }
+  // ── Joule AI — SAP BTP AI Core (configure in SAC Builder) ──
+  get aiServiceKey()     { return this._aiServiceKey; }
+  set aiServiceKey(val)  { this._aiServiceKey = String(val || '').trim(); this._aiToken = null; }
+  get aiDeploymentId()   { return this._aiDeploymentId; }
+  set aiDeploymentId(val){ this._aiDeploymentId = String(val || '').trim(); }
 
   _storyId() {
     try { const m = window.location.href.match(/#\/story\/[^/]*\/([^?&#/]+)/); return m ? m[1] : null; } catch (_) { return null; }
@@ -3011,7 +3024,28 @@ class ExcelUploaderPro extends HTMLElement {
   // ── Joule AI methods ──────────────────────────────────────────────────────────
 
   _aiIsConfigured() {
-    return !!(this._aiApiKey);
+    return !!(this._aiServiceKey && this._aiDeploymentId);
+  }
+
+  async _aiGetToken() {
+    if (this._aiToken && Date.now() < this._aiTokenExpiry - 60000) return this._aiToken;
+    var sk;
+    try { sk = JSON.parse(this._aiServiceKey); } catch(e) { throw new Error('aiServiceKey no es JSON válido'); }
+    var tokenUrl = (sk.url || '').replace(/\/$/, '') + '/oauth/token';
+    var creds = btoa(unescape(encodeURIComponent((sk.clientid || '') + ':' + (sk.clientsecret || ''))));
+    var resp = await fetch(tokenUrl, {
+      method: 'POST',
+      headers: { 'Authorization': 'Basic ' + creds, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'grant_type=client_credentials'
+    });
+    if (!resp.ok) {
+      var errBody = await resp.text().catch(function() { return ''; });
+      throw new Error('OAuth2 HTTP ' + resp.status + (errBody ? ': ' + errBody.slice(0, 200) : ''));
+    }
+    var data = await resp.json();
+    this._aiToken = data.access_token;
+    this._aiTokenExpiry = Date.now() + (data.expires_in || 3600) * 1000;
+    return this._aiToken;
   }
 
   _jouTools() {
@@ -3193,8 +3227,6 @@ class ExcelUploaderPro extends HTMLElement {
     this._jouLoading = true;
     this._render();
 
-    const GROQ_URL   = 'https://api.groq.com/openai/v1/chat/completions';
-    const GROQ_MODEL = 'qwen/qwen3.8-27b';
     const MAX_HISTORY = 20;
 
     const getApiMessages = () => {
@@ -3206,12 +3238,20 @@ class ExcelUploaderPro extends HTMLElement {
       return [{ role: 'system', content: this._jouBuildContext() }].concat(history);
     };
 
+    var sk;
+    try { sk = JSON.parse(this._aiServiceKey); } catch(e) {
+      this._jouMessages.push({ role: 'assistant', content: '⚠️ aiServiceKey no es JSON válido. Verifica que pegaste la Service Key completa en SAC Builder.' });
+      this._jouLoading = false; this._render(); return;
+    }
+    var AI_API_URL = ((sk.serviceurls && sk.serviceurls.AI_API_URL) || sk.AI_API_URL || '').replace(/\/$/, '');
+    var AI_URL = AI_API_URL + '/v2/inference/deployments/' + this._aiDeploymentId + '/chat/completions';
+
     const doPost = async () => {
-      const resp = await fetch(GROQ_URL, {
+      const token = await this._aiGetToken();
+      const resp = await fetch(AI_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + this._aiApiKey },
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
         body: JSON.stringify({
-          model: GROQ_MODEL,
           messages: getApiMessages(),
           tools: this._jouTools(),
           tool_choice: 'auto',
@@ -3415,9 +3455,11 @@ class ExcelUploaderPro extends HTMLElement {
       ? '<div style="margin:16px;padding:16px 20px;background:#EEF5FE;border:1px solid #A8C8F5;border-radius:8px;text-align:center;color:#1D2D3E;font-size:12px;line-height:1.7;">'
         + '<div style="font-size:26px;margin-bottom:6px;">🔑</div>'
         + '<b>Joule no está configurado.</b><br>'
-        + 'En el <b>SAC Builder</b> (panel derecho) añade tu<br>clave de Groq:<br><br>'
-        + '<code style="background:#D6E8FB;padding:3px 8px;border-radius:3px;font-size:11px;">aiApiKey</code><br><br>'
-        + '<span style="font-size:10px;color:#556B82;">Obtén tu key <b>gratuita</b> en <a href="https://console.groq.com" target="_blank" style="color:#0057B8;">console.groq.com</a></span>'
+        + 'En el <b>SAC Builder</b> (panel derecho) añade:<br><br>'
+        + '<code style="background:#D6E8FB;padding:3px 8px;border-radius:3px;font-size:11px;">aiServiceKey</code>'
+        + ' — pega aquí el JSON completo de tu <b>SAP BTP Service Key</b><br><br>'
+        + '<code style="background:#D6E8FB;padding:3px 8px;border-radius:3px;font-size:11px;">aiDeploymentId</code>'
+        + ' — tu Deployment ID de SAP AI Core'
         + '</div>'
       : '';
 
@@ -3439,7 +3481,7 @@ class ExcelUploaderPro extends HTMLElement {
       +   '<svg width="30" height="30" viewBox="0 0 34 34" xmlns="http://www.w3.org/2000/svg"><circle cx="17" cy="17" r="17" fill="#0057B8"/>' + svgRays + '<circle cx="17" cy="17" r="4.5" fill="#fff"/></svg>'
       +   '<div style="flex:1;min-width:0;">'
       +     '<div style="font-weight:800;font-size:14px;color:#1D2D3E;letter-spacing:.2px;">Joule</div>'
-      +     '<div style="font-size:10px;color:#8B9BAC;margin-top:1px;">Pestaña: ' + stageLabel + ' &nbsp;·&nbsp; <span style="color:#0057B8;">Powered by Groq</span></div>'
+      +     '<div style="font-size:10px;color:#8B9BAC;margin-top:1px;">Pestaña: ' + stageLabel + ' &nbsp;·&nbsp; <span style="color:#0057B8;">Powered by SAP BTP AI Core</span></div>'
       +   '</div>'
       +   '<button id="jouClearBtn" title="Nueva conversación" style="background:none;border:1px solid #D1D7DD;border-radius:14px;padding:3px 10px;font-size:11px;color:#556B82;cursor:pointer;font-family:inherit;flex-shrink:0;">↺ Nueva</button>'
       +   '<button id="jouCloseBtn" title="Cerrar Joule" style="background:none;border:none;font-size:18px;color:#8B9BAC;cursor:pointer;padding:2px 6px;line-height:1;font-family:inherit;">✕</button>'

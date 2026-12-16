@@ -1,6 +1,6 @@
 # Excel Planning Uploader Pro — SAP Analytics Cloud Custom Widget
 
-> Enterprise-grade Web Component for SAP Analytics Cloud (SAC) **v3.17.1** — Multi-sheet Excel/CSV/TXT consolidation, configurable validation semaphores, Assisted Code Auto-Fix, Full load engine with Replace/Update/Append modes, **direct DIS write-back to SAC planning models**, persistent quick-action bar, drill-down Audit Monitor with multi-format exports, **Joule AI Copilot (Groq / Qwen3.8 27B, panel en header, CORS nativo)**, and SAP Fiori Horizon UX.
+> Enterprise-grade Web Component for SAP Analytics Cloud (SAC) **v3.18.0** — Multi-sheet Excel/CSV/TXT consolidation, configurable validation semaphores, Assisted Code Auto-Fix, Full load engine with Replace/Update/Append modes, **direct DIS write-back to SAC planning models**, persistent quick-action bar, drill-down Audit Monitor with multi-format exports, **Joule AI Copilot (SAP BTP AI Core, OAuth2 automático, 2 propiedades)**, and SAP Fiori Horizon UX.
 
 **Vendor:** Jose Enriquez SixSevenGroup
 
@@ -192,6 +192,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 
 | Version | Date | Summary |
 |---------|------|---------|
+| **3.18.0** | 2026-12-16 | Joule: SAP BTP AI Core — 2 propiedades (aiServiceKey + aiDeploymentId), OAuth2 automático, elimina Groq |
 | **3.17.1** | 2026-12-15 | Patch: tool orphaning en Joule (HTTP 400 permanente tras slice de historial), appendNoData falso positivo en Append mode |
 | **3.17.0** | 2026-12-14 | Bug fix CORS: Joule migra a Groq (Qwen3.8 27B) — NVIDIA NIM no enviaba Access-Control-Allow-Origin |
 | **3.16.0** | 2026-12-14 | Joule: migración a NVIDIA NIM (Mistral Large, OpenAI-compatible), aiGeminiKey → aiApiKey |

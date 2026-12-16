@@ -5,6 +5,36 @@ Format: **[version] — date — summary**
 
 ---
 
+## [3.18.0] — 2026-12-16
+
+### Feature · Joule: SAP BTP AI Core — 2 propiedades, OAuth2 automático
+
+#### Configuración simplificada
+Joule abandona Groq y se integra con **SAP BTP AI Core** mediante solo **2 propiedades** en SAC Builder:
+
+| Propiedad | Qué pegar |
+|-----------|-----------|
+| `aiServiceKey` | El JSON completo de la Service Key de BTP (campo `credentials` del binding) |
+| `aiDeploymentId` | El Deployment ID del modelo en SAP AI Core |
+
+El widget extrae automáticamente `clientid`, `clientsecret`, `url` (XSUAA) y `AI_API_URL` del JSON.
+
+#### OAuth2 automático
+- Token `client_credentials` se obtiene automáticamente al primer mensaje.
+- Se cachea en memoria y se renueva 60 s antes de que expire.
+- Setter de `aiServiceKey` invalida el token cacheado.
+
+#### Endpoint
+`{AI_API_URL}/v2/inference/deployments/{deploymentId}/chat/completions` — formato OpenAI-compatible, igual que antes.
+
+#### Cambios en el widget
+- Eliminada la propiedad `aiApiKey` (Groq). Sustituida por `aiServiceKey` + `aiDeploymentId`.
+- Añadido método `_aiGetToken()` para el flujo OAuth2.
+- Config banner actualizado: explica las 2 propiedades.
+- Panel Joule: "Powered by SAP BTP AI Core".
+
+---
+
 ## [3.17.1] — 2026-12-15
 
 ### Patch · 2 bug fixes
