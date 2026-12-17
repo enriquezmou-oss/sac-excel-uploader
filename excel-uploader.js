@@ -6,9 +6,23 @@
  */
 if (typeof ExcelUploaderPro === 'undefined') {
 
-const _EPM_VERSION = '3.19.2';
+const _EPM_VERSION = '3.19.3';
 
 const _EPM_CHANGELOG = [
+  { v: '3.19.3', date: '2026-12-17', title: 'Bug fixes & improvements: builder panel, Joule context, EU numbers, DIS CSRF, OAuth2',
+    items: [
+      'Fix B1: webcomponent.json ahora incluye entrada "builder" para custom-excel-uploader-builder — el panel de configuración de SAC Application Builder ya se carga correctamente.',
+      'Fix B2: Añadidos setters en el widget principal (requiredColumns, targetVersion, targetDate, pageSize, expectedSheetName, strictColumns, strictOrder, allowPartialUpload, allowUserRules) — el builder panel ahora está plenamente conectado con el widget.',
+      'Fix B3: _jouBuildContext() usaba m.prefix/suffix/uppercase etc. para detectar transformaciones, pero _transformMap solo tiene {fixed, source}. Corregido al mismo criterio que _renderTransformConvertTab() — Joule ahora ve correctamente las transformaciones configuradas.',
+      'Fix B4: _normalizeCellValue() no convertía enteros en formato EU con separador de miles (p.ej. "1.234"). El regex ahora acepta parte decimal opcional.',
+      'Fix B5: _callDISApi() no comprobaba csrfResp.ok antes de leer el token. Se lanza error descriptivo si el fetch CSRF devuelve 4xx/5xx.',
+      'Fix B6: _aiGetToken() tenía resp.json() sin try/catch — si XSUAA devolvía HTML el panel Joule quedaba bloqueado en "pensando…". Ahora captura el error con mensaje claro.',
+      'Mejora M1: _jouBuildContext() ya no llama _validateRows() como efecto lateral; usa _getAlertStats() sobre los alerts ya calculados.',
+      'Mejora M2: max_tokens en _jouSend() subido de 1500 a 4096 — evita respuestas truncadas en tool use con múltiples acciones.',
+      'Mejora M3: _callDISApi() re-hace el fetch CSRF si el data upload devuelve 403 en tenants de 2 pasos con tokens de un solo uso.',
+      'Mejora M5: set aiServiceKey() valida que el valor sea JSON válido e informa al usuario inmediatamente en el panel Joule en lugar de esperar al primer mensaje.',
+      'Mejora M6: set targetVersion() y set targetDate() añadidos como setters reales — las historias SAC pueden ahora establecer la versión y periodo objetivo por script.',
+    ] },
   { v: '3.19.2', date: '2026-12-16', title: 'UX: ayudas y roadmap actualizados — Joule en Help + Q4 2026 actualizado',
     items: [
       'Roadmap Q4 2026: item de Joule actualizado de "Groq / Llama 3.3" a "Claude Sonnet 5.5 via SAP BTP AI Core" (v3.14.0–v3.19.1).',
@@ -496,6 +510,14 @@ class ExcelUploaderPro extends HTMLElement {
     this._jouInputDraft = '';
     this._jouPanelOpen    = false;
     this._jouLastActions  = []; // [{name, input, result}] cleared on each new send
+    this._jouServiceKeyInvalid = false; // set true when aiServiceKey is not valid JSON
+    // ── Builder-panel configurable state ──────────────────────────────────────
+    this._expectedSheetName  = '';
+    this._pageSize           = parseInt(this._storageGet('sac_page_size') || '50', 10) || 50;
+    this._strictColumns      = !!this._storageGet('sac_strict_columns');
+    this._strictOrder        = !!this._storageGet('sac_strict_order');
+    this._allowPartialUpload = !!this._storageGet('sac_allow_partial_upload');
+    this._allowUserRules     = this._storageGet('sac_allow_user_rules') !== false; // default true
     this._ensureXLSX();
     if (this._sacModelId) this._fetchModelInfo();
     this._render();
@@ -575,6 +597,23 @@ class ExcelUploaderPro extends HTMLElement {
   get existingDataInfo() { return this._existingDataInfo ? JSON.stringify(this._existingDataInfo) : ''; }
   get targetVersion()    { return this._targetVersion || ''; }
   get targetDate()       { return this._targetDate    || ''; }
+
+  // ── M6: setters so SAC story scripts (and the Builder default) can set these ──
+  set targetVersion(val) {
+    const v = String(val || '').trim();
+    if (!v || v === this._targetVersion) return;
+    this._targetVersion = v;
+    this._saveTargetConfig();
+    if (this._shadow && this._shadow.innerHTML) this._render();
+  }
+  set targetDate(val) {
+    const v = String(val || '').trim();
+    if (!v || v === this._targetDate) return;
+    this._targetDate = v;
+    this._saveTargetConfig();
+    if (this._shadow && this._shadow.innerHTML) this._render();
+  }
+
   set existingDataInfo(val) {
     try {
       const parsed = val ? JSON.parse(String(val)) : null;
@@ -587,9 +626,96 @@ class ExcelUploaderPro extends HTMLElement {
   // SAC story script bridge — callable from Application Builder via webcomponent.json "methods"
   setExistingDataInfo(dataJson) { this.existingDataInfo = dataJson; }
 
-  // ── Joule AI — SAP BTP AI Core (configure in SAC Builder) ──
+  // ── B2: Builder Panel property setters ───────────────────────────────────────
+  // SAC Application Builder fires propertiesChanged for these; SAC then sets them
+  // on the main widget via these setters.
+
+  get requiredColumns() { return this._requiredColumns.join(', '); }
+  set requiredColumns(val) {
+    const cols = String(val || '').split(',').map(c => c.trim()).filter(Boolean);
+    if (cols.length === 0) return;
+    // Backfill new columns into existing rows
+    if (this._rows && this._rows.length > 0) {
+      this._rows.forEach(r => { cols.forEach(c => { if (r[c] === undefined) r[c] = ''; }); });
+    }
+    this._requiredColumns = cols;
+    this._storageSet('sac_required_cols', this._requiredColumns);
+    if (this._shadow && this._shadow.innerHTML) { this._validateRows(); this._render(); }
+  }
+
+  get expectedSheetName() { return this._expectedSheetName || ''; }
+  set expectedSheetName(val) { this._expectedSheetName = String(val || '').trim(); }
+
+  get uniqueKeyColumns() { return (this._uniqueKeyColumns || []).join(', '); }
+  set uniqueKeyColumns(val) {
+    this._uniqueKeyColumns = String(val || '').split(',').map(c => c.trim()).filter(Boolean);
+    this._storageSet('sac_unique_key_cols', this._uniqueKeyColumns);
+  }
+
+  get numericColumns() { return (this._numericColumns || []).join(', '); }
+  set numericColumns(val) {
+    this._numericColumns = String(val || '').split(',').map(c => c.trim()).filter(Boolean);
+    this._storageSet('sac_numeric_cols', this._numericColumns);
+  }
+
+  get periodColumns() { return (this._periodColumns || []).join(', '); }
+  set periodColumns(val) {
+    this._periodColumns = String(val || '').split(',').map(c => c.trim()).filter(Boolean);
+    this._storageSet('sac_period_cols', this._periodColumns);
+  }
+
+  get pageSize() { return this._pageSize || 50; }
+  set pageSize(val) {
+    const n = parseInt(val, 10) || 50;
+    this._pageSize = Math.max(10, Math.min(500, n));
+    this._storageSet('sac_page_size', this._pageSize);
+    if (this._shadow && this._shadow.innerHTML) this._render();
+  }
+
+  get strictColumns() { return !!this._strictColumns; }
+  set strictColumns(val) {
+    this._strictColumns = !!val;
+    this._storageSet('sac_strict_columns', this._strictColumns);
+    if (this._shadow && this._shadow.innerHTML) { this._validateRows(); this._render(); }
+  }
+
+  get strictOrder() { return !!this._strictOrder; }
+  set strictOrder(val) {
+    this._strictOrder = !!val;
+    this._storageSet('sac_strict_order', this._strictOrder);
+    if (this._shadow && this._shadow.innerHTML) { this._validateRows(); this._render(); }
+  }
+
+  get allowPartialUpload() { return !!this._allowPartialUpload; }
+  set allowPartialUpload(val) {
+    this._allowPartialUpload = !!val;
+    this._storageSet('sac_allow_partial_upload', this._allowPartialUpload);
+  }
+
+  get allowUserRules() { return this._allowUserRules !== false; }
+  set allowUserRules(val) {
+    this._allowUserRules = !!val;
+    this._storageSet('sac_allow_user_rules', this._allowUserRules);
+    if (this._shadow && this._shadow.innerHTML) this._render();
+  }
+
+  // ── M5: Joule AI — SAP BTP AI Core (configure in SAC Builder) ───────────────
   get aiServiceKey()     { return this._aiServiceKey; }
-  set aiServiceKey(val)  { this._aiServiceKey = String(val || '').trim(); this._aiToken = null; }
+  set aiServiceKey(val)  {
+    this._aiServiceKey = String(val || '').trim();
+    this._aiToken = null;
+    // M5: validate JSON immediately so the Joule panel can show feedback right away
+    if (this._aiServiceKey) {
+      try {
+        JSON.parse(this._aiServiceKey);
+        this._jouServiceKeyInvalid = false;
+      } catch (_) {
+        this._jouServiceKeyInvalid = true;
+      }
+    } else {
+      this._jouServiceKeyInvalid = false;
+    }
+  }
   get aiDeploymentId()   { return this._aiDeploymentId; }
   set aiDeploymentId(val){ this._aiDeploymentId = String(val || '').trim(); }
 
@@ -689,8 +815,10 @@ class ExcelUploaderPro extends HTMLElement {
     if (val === undefined || val === null) return '';
     let str = String(val).trim();
     if (this._parseConfig.numberFormat === 'EU' && str !== '') {
-      if (/^-?\d{1,3}(\.\d{3})*(,\d+)$/.test(str) || /^-?\d+(,\d+)$/.test(str)) {
-        str = str.replace(/\./g, '').replace(',', '.');
+      // B4 fix: decimal part is optional — integers with thousands separators (e.g. "1.234")
+      // must also be converted. Use /,/g to replace ALL commas (safe: EU numbers have at most one).
+      if (/^-?\d{1,3}(\.\d{3})*(,\d*)?$/.test(str) || /^-?\d+(,\d+)$/.test(str)) {
+        str = str.replace(/\./g, '').replace(/,/g, '.');
       }
     }
     return str;
@@ -1357,11 +1485,25 @@ class ExcelUploaderPro extends HTMLElement {
     // ── 2. CSRF token ─────────────────────────────────────────────────────────
     _setLoading('🔑 Fetching CSRF token from SAC DIS…');
     const importType = this._sacImportType || 'privateFactData';
-    const csrfResp = await fetch(DIS + '/models/' + encodeURIComponent(disModelId) + '/' + importType, {
-      method: 'GET', credentials: 'include',
-      headers: { 'x-csrf-token': 'fetch', 'Accept': 'application/json', ...DIS_HEADER }
-    });
-    const csrfToken = csrfResp.headers.get('x-csrf-token') || csrfResp.headers.get('X-Csrf-Token') || '';
+    // B5 fix: extracted into async helper so M3 can call it again on 403.
+    // Checks HTTP status before extracting the token — a 401/403 now surfaces
+    // a clear 'No DIS permissions' message instead of a silent empty token.
+    const _fetchCSRF = async () => {
+      const r = await (this._sacTenantUrl ? Promise.resolve(this._sacTenantUrl) : Promise.resolve(window.location.origin)).then(async () => {
+        return globalThis.fetch(DIS + '/models/' + encodeURIComponent(disModelId) + '/' + importType, {
+          method: 'GET', credentials: 'include',
+          headers: { 'x-csrf-token': 'fetch', 'Accept': 'application/json', ...DIS_HEADER }
+        });
+      });
+      if (!r.ok && r.status !== 404) {
+        throw new Error('CSRF fetch HTTP ' + r.status +
+          (r.status === 401 || r.status === 403
+            ? ' — No DIS permissions for model ' + disModelId
+            : ''));
+      }
+      return r.headers.get('x-csrf-token') || r.headers.get('X-Csrf-Token') || '';
+    };
+    let csrfToken = await _fetchCSRF();
 
     // ── 3. Create job + upload data (single-step CSV POST) ───────────────────
     // Write mode (Update/Append) is handled client-side in step 1b — DIS v1 always Replaces.
@@ -1416,7 +1558,7 @@ class ExcelUploaderPro extends HTMLElement {
       // Try SAP-provided jobURL first, then canonical /jobs/{id}, then /jobs/{id}/data
       const dataUrls = [jobUrl, DIS + '/jobs/' + jobId, DIS + '/jobs/' + jobId + '/data'].filter(Boolean);
       for (const dataUrl of dataUrls) {
-        const dataResp = await fetch(dataUrl, {
+        const dataResp = await globalThis.fetch(dataUrl, {
           method: 'POST', credentials: 'include',
           headers: {
             'Content-Type': 'text/csv',
@@ -1427,6 +1569,18 @@ class ExcelUploaderPro extends HTMLElement {
         });
         if (dataResp.ok) { dataUploaded = true; break; }
         if (dataResp.status === 405 || dataResp.status === 404) continue;
+        // M3 fix: some tenants issue single-use CSRF tokens; re-fetch on 403 and retry once.
+        if (dataResp.status === 403) {
+          try {
+            csrfToken = await _fetchCSRF();
+            const retryResp = await globalThis.fetch(dataUrl, {
+              method: 'POST', credentials: 'include',
+              headers: { 'Content-Type': 'text/csv', 'x-csrf-token': csrfToken, ...DIS_HEADER },
+              body: csvBody
+            });
+            if (retryResp.ok) { dataUploaded = true; break; }
+          } catch (_) {}
+        }
         let msg = 'Data upload HTTP ' + dataResp.status;
         try { const b = await dataResp.json(); msg = b?.error?.message || b?.message || msg; } catch (_) {}
         throw new Error(msg);
@@ -3054,7 +3208,7 @@ class ExcelUploaderPro extends HTMLElement {
     try { sk = JSON.parse(this._aiServiceKey); } catch(e) { throw new Error('aiServiceKey no es JSON válido'); }
     var tokenUrl = (sk.url || '').replace(/\/$/, '') + '/oauth/token';
     var creds = btoa(unescape(encodeURIComponent((sk.clientid || '') + ':' + (sk.clientsecret || ''))));
-    var resp = await fetch(tokenUrl, {
+    var resp = await globalThis.fetch(tokenUrl, {
       method: 'POST',
       headers: { 'Authorization': 'Basic ' + creds, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: 'grant_type=client_credentials'
@@ -3063,7 +3217,12 @@ class ExcelUploaderPro extends HTMLElement {
       var errBody = await resp.text().catch(function() { return ''; });
       throw new Error('OAuth2 HTTP ' + resp.status + (errBody ? ': ' + errBody.slice(0, 200) : ''));
     }
-    var data = await resp.json();
+    // B6 fix: wrap in try/catch — XSUAA sometimes returns HTML on error;
+    // without this the JSON.parse throws and _jouLoading stays true forever.
+    var data = await resp.json().catch(function() {
+      throw new Error('OAuth2 response no es JSON válido — verifica la Service Key (url/clientid/clientsecret).');
+    });
+    if (!data.access_token) throw new Error('OAuth2: access_token ausente en la respuesta de XSUAA.');
     this._aiToken = data.access_token;
     this._aiTokenExpiry = Date.now() + (data.expires_in || 3600) * 1000;
     return this._aiToken;
@@ -3287,7 +3446,7 @@ class ExcelUploaderPro extends HTMLElement {
           system: this._jouBuildContext(),
           messages: msgs,
           tools: this._jouTools(),
-          max_tokens: 1500
+          max_tokens: 4096  // M2: raised from 1500 — tool-use chains need headroom
         })
       });
       if (!resp.ok) {
@@ -3331,6 +3490,10 @@ class ExcelUploaderPro extends HTMLElement {
       }
     } catch (e) {
       this._jouMessages.push({ role: 'assistant', content: '⚠️ Error al contactar con Joule: ' + e.message });
+      // B6 fix: guarantee loading flag is cleared even on early-thrown errors
+      this._jouLoading = false;
+      this._render();
+      return;
     }
 
     this._jouLoading = false;
@@ -3351,7 +3514,9 @@ class ExcelUploaderPro extends HTMLElement {
       cols.slice(0, 10).forEach(c => { o[c] = r[c]; });
       return o;
     });
-    this._validateRows();
+    // M1 fix: do NOT call _validateRows() here — it modifies row state as a
+    // side-effect inside a context-building method. Stats are always fresh
+    // because _validateRows() is called after every data mutation.
     const valStats   = this._getAlertStats();
     const blocking   = valStats.blockingRows  || 0;
     const preventive = valStats.preventiveRows || 0;
@@ -3364,10 +3529,11 @@ class ExcelUploaderPro extends HTMLElement {
       ? activeRules.map(r => '  ' + r.id + ': col=' + r.col + ' type=' + r.type + ' severity=' + r.severity + (r.param ? ' param="' + r.param + '"' : '') + (r.autoFix ? ' autoFix="' + r.autoFix + '"' : '')).join('\n')
       : '  (ninguna)';
 
-    // Transformations summary
+    // B3 fix: use the same check as _renderTransformConvertTab() —
+    // the transform map only stores {fixed, source}, not prefix/suffix/etc.
     const transformCols = Object.keys(this._transformMap || {}).filter(k => {
       const m = this._transformMap[k] || {};
-      return m.prefix || m.suffix || m.uppercase || m.lowercase || m.trim || m.padLeft || m.padRight;
+      return (m.fixed && String(m.fixed).trim()) || (m.source && m.source !== k);
     });
     const convCols = Object.keys(this._convTables || {}).filter(k => !k.includes('__') && (this._convTables[k] || []).length > 0);
 
@@ -3491,6 +3657,15 @@ class ExcelUploaderPro extends HTMLElement {
         + '</div></div>'
       : '';
 
+    // M5: show a distinct warning when the key is present but not valid JSON
+    const skInvalidBanner = this._jouServiceKeyInvalid
+      ? '<div style="margin:16px;padding:14px 18px;background:#FFF8E1;border:1px solid #F5C842;border-radius:8px;color:#1D2D3E;font-size:12px;line-height:1.7;">'
+          + '<b>⚠️ aiServiceKey no es JSON válido.</b><br>'
+          + 'Pega el JSON completo de la Service Key (el contenido del campo <code>credentials</code> del binding BTP), no solo la URL ni el Client ID.<br>'
+          + '<span style="color:#B45309;">El JSON debe empezar por <code>{"clientid":</code></span>'
+        + '</div>'
+      : '';
+
     const notConfigBanner = !configured
       ? '<div style="margin:16px;padding:16px 20px;background:#EEF5FE;border:1px solid #A8C8F5;border-radius:8px;text-align:center;color:#1D2D3E;font-size:12px;line-height:1.7;">'
         + '<div style="font-size:26px;margin-bottom:6px;">🔑</div>'
@@ -3527,6 +3702,7 @@ class ExcelUploaderPro extends HTMLElement {
       +   '<button id="jouCloseBtn" title="Cerrar Joule" style="background:none;border:none;font-size:18px;color:#8B9BAC;cursor:pointer;padding:2px 6px;line-height:1;font-family:inherit;">✕</button>'
       + '</div>'
 
+      + skInvalidBanner
       + notConfigBanner
 
       + (configured

@@ -5,6 +5,30 @@ Format: **[version] — date — summary**
 
 ---
 
+## [3.19.3] — 2026-12-17
+
+### Patch · 6 bug fixes + 6 mejoras de calidad
+
+#### 🐛 Bugs corregidos
+
+- **B1 — Builder Panel no registrado** — `webcomponent.json` ahora incluye la entrada `"kind": "builder"` apuntando a `excel-uploader-builder.js`. Sin esta entrada SAC Application Builder nunca cargaba el panel de configuración personalizado.
+- **B2 — Builder desconectado del widget** — Añadidos setters en el widget principal para las propiedades que el builder emite vía `propertiesChanged`: `requiredColumns`, `expectedSheetName`, `uniqueKeyColumns`, `numericColumns`, `periodColumns`, `pageSize`, `strictColumns`, `strictOrder`, `allowPartialUpload`, `allowUserRules`. SAC ya puede propagar los cambios del builder al widget en tiempo de diseño.
+- **B3 — Joule nunca veía las transformaciones configuradas** — `_jouBuildContext()` usaba propiedades inexistentes (`m.prefix`, `m.suffix`, `m.uppercase`…) para detectar transformaciones. El `_transformMap` solo almacena `{fixed, source}`. Corregido usando el mismo check que `_renderTransformConvertTab()`.
+- **B4 — Números enteros EU con miles no se convertían** — El regex `/^-?\d{1,3}(\.\d{3})*(,\d+)$/` exigía parte decimal. Valores como `1.234` (EU = 1234) no pasaban. Ahora `(,\d*)?` hace la parte decimal opcional; además `.replace(',', '.')` cambiado a `.replace(/,/g, '.')`.
+- **B5 — CSRF fetch sin comprobación de status** — `_callDISApi()` usaba el token aunque el GET de CSRF devolviera 401/403. Ahora lanza un error descriptivo inmediato ("CSRF fetch HTTP 401 — No DIS permissions").
+- **B6 — Panel Joule bloqueado en "pensando…" tras error OAuth2** — `_aiGetToken()`: `resp.json()` sin `try/catch` lanzaba `SyntaxError` si XSUAA devolvía HTML. El flag `_jouLoading` quedaba `true` y el panel se bloqueaba. Añadido `.catch()` con mensaje claro; también verificación de que `access_token` existe en la respuesta.
+
+#### ✨ Mejoras de calidad
+
+- **M1 — Eliminar side-effect en `_jouBuildContext()`** — `_validateRows()` se llamaba como efecto lateral dentro de un método de construcción de contexto. Reemplazado por `_getAlertStats()` directo (los alertas siempre están frescos tras cada mutación de datos).
+- **M2 — `max_tokens` 1500 → 4096** — Cadenas de tool-use con múltiples acciones + texto de confirmación podían superar 1500 tokens. Claude truncaba silenciosamente.
+- **M3 — Re-fetch CSRF en upload 403** — En tenants SAC de dos pasos (job `READY_FOR_DATA`), el token CSRF puede invalidarse entre la creación del job y la subida de datos. Si el upload devuelve 403, el widget obtiene un token nuevo y reintenta automáticamente.
+- **M5 — Validación `aiServiceKey` inmediata** — El setter de `aiServiceKey` ahora detecta si el valor no es JSON válido y activa `_jouServiceKeyInvalid`. El panel Joule muestra un aviso ámbar antes del primer mensaje ("El JSON debe empezar por `{"clientid":`").
+- **M6 — Setters `targetVersion` / `targetDate`** — Ahora son bidireccionales: los scripts SAC pueden establecer `ExcelUploaderPro_1.targetVersion = "Budget_2027"` directamente, sin que el usuario tenga que configurarlo dentro del widget.
+- **webcomponent.json v3.19.3** — Añadidas 10 nuevas propiedades declaradas: `requiredColumns`, `expectedSheetName`, `uniqueKeyColumns`, `numericColumns`, `periodColumns`, `pageSize`, `strictColumns`, `strictOrder`, `allowPartialUpload`, `allowUserRules`.
+
+---
+
 ## [3.19.0] — 2026-12-16
 
 ### Feature · Joule: Claude Sonnet 5.5 via SAP AI Core — formato Anthropic nativo
