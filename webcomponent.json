@@ -1,6 +1,6 @@
 {
   "id": "com.sap.sac.exceluploaderpro",
-  "version": "3.19.2",
+  "version": "3.19.3",
   "name": "Excel Planning Uploader Pro",
   "description": "Multi-Sheet Consolidation, Transform & Convert, Alert Semaphores for SAC Planning",
   "newInstancePrefix": "ExcelUploaderPro_",
@@ -12,7 +12,14 @@
     {
       "kind": "main",
       "tag": "custom-excel-uploader-pro",
-      "url": "https://cdn.jsdelivr.net/gh/enriquezmou-oss/sac-excel-uploader@9bd954a/excel-uploader.js",
+      "url": "https://cdn.jsdelivr.net/gh/enriquezmou-oss/sac-excel-uploader@latest/excel-uploader.js",
+      "integrity": "",
+      "ignoreIntegrity": true
+    },
+    {
+      "kind": "builder",
+      "tag": "custom-excel-uploader-builder",
+      "url": "https://cdn.jsdelivr.net/gh/enriquezmou-oss/sac-excel-uploader@latest/excel-uploader-builder.js",
       "integrity": "",
       "ignoreIntegrity": true
     }
@@ -53,6 +60,46 @@
     "aiDeploymentId": {
       "type": "string",
       "default": ""
+    },
+    "requiredColumns": {
+      "type": "string",
+      "default": "ID,DESCRIPTION,H1,COMPANY,COSTCENTER,ASSET_CLASS,CAPITALIZED"
+    },
+    "expectedSheetName": {
+      "type": "string",
+      "default": ""
+    },
+    "uniqueKeyColumns": {
+      "type": "string",
+      "default": ""
+    },
+    "numericColumns": {
+      "type": "string",
+      "default": "H1"
+    },
+    "periodColumns": {
+      "type": "string",
+      "default": "CAPITALIZED"
+    },
+    "pageSize": {
+      "type": "integer",
+      "default": 50
+    },
+    "strictColumns": {
+      "type": "boolean",
+      "default": false
+    },
+    "strictOrder": {
+      "type": "boolean",
+      "default": false
+    },
+    "allowPartialUpload": {
+      "type": "boolean",
+      "default": false
+    },
+    "allowUserRules": {
+      "type": "boolean",
+      "default": true
     }
   },
   "methods": {
